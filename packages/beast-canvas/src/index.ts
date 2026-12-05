@@ -1,3 +1,4 @@
-export const version = "0.2.0";
-export { Person } from "./Person";
-export type { PersonOptions, PersonStatus } from "./types";
+export const version = "0.1.1";
+
+export { Person } from "./Person.js";
+export type { PersonOptions, PersonStatus } from "./types.js";

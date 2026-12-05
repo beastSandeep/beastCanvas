@@ -1,9 +1,29 @@
 {
   "name": "beast-canvas",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A WebGL-based animation and graphics library",
   "type": "module",
-  "private": true,
+  "author": "Sandeep Singh",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beastSandeep/beastCanvas.git",
+    "directory": "packages/beast-canvas"
+  },
+  "homepage": "https://github.com/beastSandeep/beastCanvas#readme",
+  "bugs": {
+    "url": "https://github.com/beastSandeep/beastCanvas/issues"
+  },
+  "keywords": [
+    "beast-canvas",
+    "webgl",
+    "webgl2",
+    "animation",
+    "graphics",
+    "canvas",
+    "typescript",
+    "rendering"
+  ],
   "main": "./dist/beast-canvas.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -13,7 +33,9 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "vite build --watch",
