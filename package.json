@@ -1,0 +1,29 @@
+{
+  "name": "beast-canvas-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "playground"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w playground",
+    "build": "npm run build -w beast-canvas",
+    "typecheck": "tsc -p packages/beast-canvas/tsconfig.json && tsc -p playground/tsconfig.json",
+    "clean": "rm -rf packages/beast-canvas/dist",
+    "dev:lib": "npm run dev -w beast-canvas",
+    "lint": "eslint packages/beast-canvas/src playground/src",
+    "prepare": "husky"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "husky": "^9.1.7",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.74.0"
+  }
+}

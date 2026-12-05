@@ -1,0 +1,26 @@
+{
+  "name": "beast-canvas",
+  "version": "0.1.0",
+  "description": "A WebGL-based animation and graphics library",
+  "type": "module",
+  "private": true,
+  "main": "./dist/beast-canvas.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/beast-canvas.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0",
+    "typescript": "^5.0.0"
+  }
+}
