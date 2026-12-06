@@ -2,7 +2,7 @@
 
 A WebGL-based animation and graphics library built with TypeScript.
 
-Beast Canvas aims to provide a flexible foundation for creating graphics, animations, and visual experiences using WebGL2.
+Beast Canvas aims to provide a flexible foundation for creating graphics, animations, and visual experiences using WebGL.
 
 ---
 

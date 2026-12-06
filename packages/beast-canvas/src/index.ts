@@ -1,4 +1,6 @@
 export const version = "0.1.1";
+export { Rect } from "./shapes/Rect";
+export type { RectOptions } from "./shapes/Rect";
 
-export { Person } from "./Person.js";
-export type { PersonOptions, PersonStatus } from "./types.js";
+export { Scene } from "./scene/Scene";
+export { WebGLRenderer } from "./renderer/WebGLRenderer";

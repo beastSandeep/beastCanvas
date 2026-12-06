@@ -23,7 +23,7 @@ console.log(person.greet());
 ## Features
 
 - TypeScript support
-- WebGL2-based rendering (in development)
+- WebGL-based rendering (in development)
 - GPU-accelerated graphics (planned)
 - Animation tools (planned)
 - Extensible architecture

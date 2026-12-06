@@ -1,33 +1,15 @@
-import { version } from "beast-canvas";
+import { Rect, Scene, WebGLRenderer } from "beast-canvas";
 
-console.log("Beast Canvas version:", version);
+const scene = new Scene();
 
-import { Person } from "beast-canvas";
-import type { PersonOptions, PersonStatus } from "beast-canvas";
+const rect = new Rect({
+  width: 200 / 800,
+  height: 500 / 600,
+  color: [235 / 255, 79 / 255, 52 / 255, 1],
+});
 
-const options: PersonOptions = {
-  name: "Sandeep",
-  age: 26,
-};
+scene.add(rect);
 
-const status: PersonStatus = "active";
-
-const person = new Person(options.name);
-
-console.log(person.greet());
-console.log(status);
-
-const canvas = document.querySelector<HTMLCanvasElement>("#canvas");
-
-if (!canvas) {
-  throw new Error("Canvas not found");
-}
-
-const gl = canvas.getContext("webgl");
-
-if (!gl) {
-  throw new Error("WebGL is not supported");
-}
-
-gl.clearColor(0.1, 1.0, 0.1, 1);
-gl.clear(gl.COLOR_BUFFER_BIT);
+const canvas = document.getElementById("beast-canvas") as HTMLCanvasElement;
+const renderer = new WebGLRenderer(canvas);
+renderer.render(scene);
