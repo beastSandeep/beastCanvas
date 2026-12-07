@@ -1,3 +1,4 @@
+// Scene.ts
 import { Node } from "./Node";
 
 export class Scene {

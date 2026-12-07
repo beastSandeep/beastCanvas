@@ -1,39 +1,48 @@
+import { Vector4 } from "../core/Vector";
 import { Shape } from "./Shape";
+const resolution = [800, 600];
 
 export type RectOptions = {
+  x?: number;
+  y?: number;
   width: number;
   height?: number;
-  color?: [number, number, number, number];
+  color?: Vector4;
 };
 
 export class Rect extends Shape {
+  public x: number;
+  public y: number;
   public width: number;
   public height: number;
-  public color: [number, number, number, number];
+  public color: Vector4;
 
   constructor(options: RectOptions) {
     super();
 
+    this.x = options.x ?? 0;
+    this.y = options.y ?? 0;
     this.width = options.width;
     this.height = options.height ?? options.width;
-    this.color = options.color ?? [1, 1, 1, 1];
+    this.color = options.color?.divide(255) ?? new Vector4(1, 0, 1, 1);
   }
 
+  //prettier-ignore
   public geometry(): Float32Array {
-    return new Float32Array([
-      0,
-      0,
-      this.width,
-      0,
-      0,
-      this.height,
+    const width = this.width / resolution[0];
+    const height = this.width / resolution[1];
 
-      0,
-      this.height,
-      this.width,
-      0,
-      this.width,
-      this.height,
+    const x = this.x / resolution[0];
+    const y = this.y / resolution[1];
+
+    return new Float32Array([
+      x - width / 2, y - height / 2,
+      width + x - width / 2, y - height / 2,
+      x - width / 2, height + y - height / 2,
+
+      x - width / 2, height + y - height / 2,
+      width + x - width / 2, y - height / 2,
+      width + x - width / 2, height + y - height / 2,
     ]);
   }
 }

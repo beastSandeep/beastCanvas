@@ -1,3 +1,7 @@
+// Node.ts
 export class Node {
-  constructor() {}
+  // resolution: [number, number];
+  constructor() {
+    // this.resolution = [1920, 1080];
+  }
 }
