@@ -1,91 +1,129 @@
-import { Shader } from "./Shader";
+import { GLBuffer } from "../buffer/Buffer";
 
+class Uniform {
+  constructor(
+    private gl: WebGL2RenderingContext,
+    private location: WebGLUniformLocation,
+  ) {}
+
+  setFloat(value: number) {
+    this.gl.uniform1f(this.location, value);
+  }
+
+  setInt(value: number) {
+    this.gl.uniform1i(this.location, value);
+  }
+
+  setVector2(value: Float32List) {
+    this.gl.uniform2fv(this.location, value);
+  }
+
+  setVector3(value: Float32List) {
+    this.gl.uniform3fv(this.location, value);
+  }
+
+  setVector4(value: Float32List) {
+    this.gl.uniform4fv(this.location, value);
+  }
+
+  setMatrix4(value: Float32List) {
+    this.gl.uniformMatrix4fv(this.location, false, value);
+  }
+}
+
+type AttributeOptions = {
+  buffer: GLBuffer;
+  size: number;
+  type?: GLenum;
+  normalized?: boolean;
+  stride?: number;
+  offset?: number;
+};
+class Attribute {
+  constructor(
+    private gl: WebGL2RenderingContext,
+    private location: number,
+  ) {}
+
+  pointer(options: AttributeOptions) {
+    const gl = this.gl;
+
+    options.buffer.bind();
+
+    gl.enableVertexAttribArray(this.location);
+
+    gl.vertexAttribPointer(
+      this.location,
+      options.size,
+      options.type ?? gl.FLOAT,
+      options.normalized ?? false,
+      options.stride ?? 0,
+      options.offset ?? 0,
+    );
+  }
+}
 export class Program {
   private program: WebGLProgram;
+  private gl: WebGL2RenderingContext;
 
-  constructor(
-    private gl: WebGLRenderingContext,
-    private vertexShader: Shader,
-    private fragmentShader: Shader,
-  ) {
-    this.program = this.createProgram();
+  private attributes = new Map<string, number>();
+  private uniforms = new Map<string, Uniform>();
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+
+    const prgm = gl.createProgram();
+    this.program = prgm;
   }
 
-  private createShader(shader: Shader): WebGLShader {
-    const gl = this.gl;
-
-    const type = shader.type === "vert" ? gl.VERTEX_SHADER : gl.FRAGMENT_SHADER;
-
-    const compiled = gl.createShader(type);
-
-    if (!compiled) {
-      throw new Error("Failed to create shader");
+  attachShader(...shaders: WebGLShader[]) {
+    for (const shader of shaders) {
+      this.gl.attachShader(this.program, shader);
     }
-
-    gl.shaderSource(compiled, shader.source);
-    gl.compileShader(compiled);
-
-    if (!gl.getShaderParameter(compiled, gl.COMPILE_STATUS)) {
-      const error = gl.getShaderInfoLog(compiled);
-      gl.deleteShader(compiled);
-      throw new Error(`Shader compilation failed: ${error}`);
-    }
-    return compiled;
   }
 
-  private createProgram(): WebGLProgram {
-    const gl = this.gl;
+  link() {
+    this.gl.linkProgram(this.program);
 
-    const vertex = this.createShader(this.vertexShader);
-    const fragment = this.createShader(this.fragmentShader);
-
-    const program = gl.createProgram();
-
-    if (!program) {
-      throw new Error("Failed to create program");
+    if (!this.gl.getProgramParameter(this.program, this.gl.LINK_STATUS)) {
+      const error = this.gl.getProgramInfoLog(this.program);
+      throw new Error(`Program linking failed: ${error}`);
     }
-
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-
-    gl.linkProgram(program);
-
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(`Program linking failed: ${gl.getProgramInfoLog(program)}`);
-    }
-
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-
-    return program;
   }
 
-  public use(): void {
+  use() {
     this.gl.useProgram(this.program);
   }
 
-  public getProgram(): WebGLProgram {
-    return this.program;
-  }
+  attribute(name: string): Attribute {
+    if (!this.attributes.has(name)) {
+      const location = this.gl.getAttribLocation(this.program, name);
 
-  public getLocation(type: "attribute", name: string): number;
-  public getLocation(type: "uniform", name: string): WebGLUniformLocation;
-  public getLocation(type: "attribute" | "uniform", name: string) {
-    if (type === "attribute") {
-      return this.gl.getAttribLocation(this.program, name);
+      if (location === -1) {
+        throw new Error(`Attribute not found: ${name}`);
+      }
+
+      this.attributes.set(name, location);
     }
 
-    const location = this.gl.getUniformLocation(this.program, name);
-
-    if (location === null) {
-      throw new Error(`Uniform "${name}" not found`);
-    }
-
-    return location;
+    return new Attribute(this.gl, this.attributes.get(name)!);
   }
 
-  public setUniform4fv(name: string, value: [number, number, number, number]) {
-    const location = this.getLocation("uniform", name);
-    this.gl.uniform4fv(location, value);
+  uniform(name: string): Uniform {
+    if (!this.uniforms.has(name)) {
+      const location = this.gl.getUniformLocation(this.program, name);
+
+      if (location === null) {
+        throw new Error(`Uniform not found: ${name}`);
+      }
+
+      this.uniforms.set(name, new Uniform(this.gl, location));
+    }
+
+    return this.uniforms.get(name)!;
+  }
+
+  delete() {
+    this.gl.deleteProgram(this.program);
   }
 }

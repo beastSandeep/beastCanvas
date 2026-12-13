@@ -1,39 +1,70 @@
+//prettier-ignore
+type ShaderDataType =| "float"| "int"| "bool"| "uint"| "vec2"  | "vec3"| "vec4"| "ivec2"| "ivec3"| "ivec4"| "uvec2"| "uvec3"| "uvec4"| "bvec2"| "bvec3"| "bvec4"| "mat2"| "mat3"| "mat4"| "sampler2D"| "samplerCube";
+
 export class Shader {
-  private attributes: string[] = [];
+  private inputs: string[] = [];
   private uniforms: string[] = [];
-  private mats: string[] = [];
+  private outputs: string[] = [];
+  private shaderType: "vs" | "fs";
 
-  public mainFuncSource = "";
+  private mainSource = ``;
 
-  constructor(public type: "vert" | "frag") {}
-
-  addAttribute(type: string, name: string) {
-    this.attributes.push(`attribute ${type} ${name};`);
+  constructor(shaderType: "vs" | "fs") {
+    this.shaderType = shaderType;
   }
 
-  addUniform(type: string, name: string) {
-    this.uniforms.push(`uniform ${type} ${name};`);
+  addInput(dataType: ShaderDataType, name: string) {
+    if (this.shaderType !== "vs") {
+      throw new Error("Attributes are only valid in vertex shaders.");
+    }
+    this.inputs.push(`in ${dataType} ${name};`);
   }
 
-  addMat(type: string, name: string) {
-    this.mats.push(`uniform ${type} ${name};`);
+  addUniform(dataType: ShaderDataType, name: string) {
+    this.uniforms.push(`uniform ${dataType} ${name};`);
   }
 
-  setMainFunc(source: string) {
-    this.mainFuncSource = source;
+  addOutput(dataType: ShaderDataType, name: string) {
+    this.outputs.push(`out ${dataType} ${name};`);
   }
 
-  get source(): string {
-    return `
-      ${this.type === "frag" ? "precision mediump float;" : ""}
+  setMain(sourceCode: string) {
+    this.mainSource = sourceCode;
+  }
 
-      ${this.attributes.join("\n")}
-      ${this.uniforms.join("\n")}
-      ${this.mats.join("\n")}
+  getSource(): string {
+    return `#version 300 es
 
-      void main() {
-        ${this.mainFuncSource}
-      }
-    `;
+  ${this.shaderType === "fs" ? "precision mediump float;" : ""}
+
+  ${this.inputs.join("\n")}
+  ${this.uniforms.join("\n")}
+  ${this.outputs.join("\n")}
+
+  void main() {
+    ${this.mainSource}
+  }
+  `;
+  }
+
+  compile(gl: WebGL2RenderingContext): WebGLShader {
+    const shader = gl.createShader(
+      this.shaderType === "vs" ? gl.VERTEX_SHADER : gl.FRAGMENT_SHADER,
+    );
+
+    if (!shader) {
+      throw new Error("Failed to create shader");
+    }
+
+    gl.shaderSource(shader, this.getSource());
+    gl.compileShader(shader);
+
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const error = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw new Error(`Shader compilation failed: ${error}`);
+    }
+
+    return shader;
   }
 }

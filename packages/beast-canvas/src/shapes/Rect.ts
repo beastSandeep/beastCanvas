@@ -1,48 +1,27 @@
-import { Vector4 } from "../core/Vector";
-import { Shape } from "./Shape";
-const resolution = [800, 600];
+import { Geometry } from "../core/Geometry";
+import { Vector3 } from "../core/math/Vector";
+import { Shape } from "../core/Shape";
+import { Color } from "../types";
 
-export type RectOptions = {
-  x?: number;
-  y?: number;
-  width: number;
-  height?: number;
-  color?: Vector4;
+type RectOptions = {
+  position?: Vector3;
+  color?: Color;
 };
 
 export class Rect extends Shape {
-  public x: number;
-  public y: number;
-  public width: number;
-  public height: number;
-  public color: Vector4;
+  geometry: Geometry;
 
-  constructor(options: RectOptions) {
-    super();
+  constructor(
+    public width: number,
+    public height: number,
+    options: RectOptions = {},
+  ) {
+    super(options.color);
 
-    this.x = options.x ?? 0;
-    this.y = options.y ?? 0;
-    this.width = options.width;
-    this.height = options.height ?? options.width;
-    this.color = options.color?.divide(255) ?? new Vector4(1, 0, 1, 1);
-  }
+    this.geometry = new Geometry(new Float32Array([0, 0, width, 0, width, height, 0, height]), 2);
 
-  //prettier-ignore
-  public geometry(): Float32Array {
-    const width = this.width / resolution[0];
-    const height = this.width / resolution[1];
+    const position = options.position ?? new Vector3();
 
-    const x = this.x / resolution[0];
-    const y = this.y / resolution[1];
-
-    return new Float32Array([
-      x - width / 2, y - height / 2,
-      width + x - width / 2, y - height / 2,
-      x - width / 2, height + y - height / 2,
-
-      x - width / 2, height + y - height / 2,
-      width + x - width / 2, y - height / 2,
-      width + x - width / 2, height + y - height / 2,
-    ]);
+    this.transform.position.set(position.x(), position.y(), position.z());
   }
 }
