@@ -1,8 +1,15 @@
-import { Triangle } from "beast-canvas";
-import { GridFloor } from "beast-canvas";
-import { Cube } from "beast-canvas";
-import { Circle } from "beast-canvas";
-import { GLContext, Scene, Camera, Rect, Renderer } from "beast-canvas";
+import {
+  Animation,
+  Camera,
+  Circle,
+  Cube,
+  GLContext,
+  GridFloor,
+  Rect,
+  Renderer,
+  Scene,
+  Triangle,
+} from "beast-canvas";
 const ctx = new GLContext("#beast-canvas", { dpr: 2 });
 
 ctx.resize(1920, 1080);
@@ -60,19 +67,21 @@ const camera = new Camera({ projection: "perspective", fov: 45, y: 500 });
 camera.fitViewportHeight(ctx.height);
 camera.lookAt(0, 0, 0);
 
-function tick(time: number) {
-  rect.transform.position.x(Math.sin(time / 1000) * 200);
+const anim = new Animation({
+  onUpdate: (_dt, elapsed) => {
+    rect.transform.position.x(Math.sin(elapsed) * 200);
 
-  circle.transform.rotation.y(time / 5);
-  circle.transform.position.z(Math.sin(time / 1000) * 200);
+    circle.transform.rotation.y(elapsed * 200);
+    circle.transform.position.z(Math.sin(elapsed) * 200);
 
-  tri.transform.rotation.y(time / 10);
+    tri.transform.rotation.y(elapsed * 100);
 
-  cube.transform.rotation.z(time / 10);
+    cube.transform.rotation.z(elapsed * 100);
 
-  floor.transform.rotation.y(time / 50);
+    floor.transform.rotation.y(elapsed * 20);
 
-  renderer.render(scene, camera);
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
+    renderer.render(scene, camera);
+  },
+});
+
+anim.play();

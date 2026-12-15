@@ -22,5 +22,25 @@ export type { CubeOptions } from "./shapes/Cube";
 export { GridFloor } from "./shapes/GridFloor";
 export type { GridFloorOptions } from "./shapes/GridFloor";
 export { Renderer } from "./renderer/Renderer";
+export { Animation } from "./animation/Animation";
+export type {
+  AnimationOptions,
+  DelayHandle,
+  TweenHandle,
+  TweenOptions,
+  UpdateCallback,
+} from "./animation/Animation";
+export {
+  Easing,
+  EasingDerivative,
+  clamp01,
+  cubicBezier,
+  getEasingDerivative,
+  integrateEasingDerivative,
+  lerp,
+  registerEasingDerivative,
+  spring,
+} from "./animation/easing";
+export type { EasingFn, SpringEasing, SpringOptions } from "./animation/easing";
 export { parseColor } from "./utils";
 export type { BufferTarget, BufferUsage, Color, ProjectionMode, RGBA, UniformValue } from "./types";
