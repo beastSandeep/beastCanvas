@@ -1,27 +1,50 @@
-import { Geometry } from "../core/Geometry";
-import { Vector3 } from "../core/math/Vector";
-import { Shape } from "../core/Shape";
-import { Color } from "../types";
+import { GLContext } from "../core/GLContext";
+import { Matrix4 } from "../core/math/Matrix";
+import { getSdfProgram, SdfUniforms } from "../shader/sdfShader";
+import { parseColor } from "../utils";
+import { drawUnitQuad } from "./quad";
+import { Shape, ShapeOptions } from "./Shape";
 
-type TriangleOptions = {
-  position?: Vector3;
-  color?: Color;
-};
+export interface TriangleOptions extends ShapeOptions {
+  width?: number;
+  height?: number;
+}
 
+/** SDF-based isosceles triangle with border stroke and crisp screen-space AA. */
 export class Triangle extends Shape {
-  geometry: Geometry;
+  width: number;
+  height: number;
+  private mvp = new Matrix4();
 
-  constructor(
-    public width: number,
-    public height: number,
-    options: TriangleOptions = {},
-  ) {
-    super(options.color);
+  constructor(options: TriangleOptions = {}) {
+    super(options);
+    this.width = options.width ?? 100;
+    this.height = options.height ?? 100;
+  }
 
-    this.geometry = new Geometry(new Float32Array([0, 0, width, 0, width / 2, height]), 2);
+  draw(ctx: GLContext, model: Matrix4, viewProj: Matrix4): void {
+    const program = getSdfProgram(ctx);
 
-    const position = options.position ?? new Vector3();
+    // Step 1: Extra padding ensures acute-corner strokes and AA don't clip at the quad border
+    const pad = Math.max(this.lineWidth, 0) * 2 + 8;
+    this.mvp.set(viewProj).multiply(model);
 
-    this.transform.position.set(position.x(), position.y(), position.z());
+    // Step 2: Bind shared SDF program and upload Triangle uniforms
+    const uniforms: SdfUniforms = {
+      uMVP: this.mvp,
+      uShapeType: 2,
+      uQuadSize: [this.width + pad, this.height + pad],
+      uSize: [this.width, this.height],
+      uRadius: 0,
+      uLineWidth: this.lineWidth,
+      uFill: parseColor(this.fill),
+      uStroke: parseColor(this.stroke),
+      uOpacity: this.opacity,
+    };
+    program.use();
+    program.setUniforms(uniforms);
+
+    // Step 3: Bind shared unit quad buffers (no VAO) and draw
+    drawUnitQuad(ctx, program);
   }
 }
