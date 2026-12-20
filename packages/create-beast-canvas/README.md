@@ -10,7 +10,6 @@ npm create beast-canvas@latest my-video
 
 - `starter` — Reactive Circle, contour-stroke `Txt`, `Color.lerp`, signals, and `waitUntil()`
 - `3d` — Real multi-light Blinn-Phong 3D Studio (`Cube`, `Sphere`, `Torus`, `Cylinder`, `Cone`, `Material`, per-object `viewMode`)
-- `math` — Offline `Latex` engine with stacked `\sum` limits, tall `\int` integrals, and contour-stroke typography
 
 ## Flags
 

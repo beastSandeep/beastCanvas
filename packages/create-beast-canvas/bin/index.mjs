@@ -199,54 +199,6 @@ export default makeScene("studio-3d", function* (scene) {
 });
 `,
   },
-  math: {
-    label: "Math & LaTeX — Offline Equations + Stacked Limits + Integrals",
-    scene: `import {
-  all,
-  Easing,
-  Latex,
-  makeScene,
-  Txt,
-  waitFor,
-  write,
-} from "beast-canvas";
-
-export default makeScene("math", function* (scene) {
-  scene.background("#11121a");
-  scene.effects.vignette(0.32);
-
-  const title = new Txt({
-    name: "title",
-    text: "Offline LaTeX Engine",
-    y: 360,
-    fontSize: 58,
-    fontWeight: 800,
-    fill: "#f8fafc",
-    stroke: "#a6e3a1",
-    fillOpacity: 0,
-    strokeProgress: 0,
-  });
-
-  const eq = new Latex({
-    name: "equation",
-    tex: "e^{i\\\\pi} + 1 = 0",
-    fontSize: 72,
-    fill: "#fde68a",
-    opacity: 0,
-  });
-
-  scene.add(title, eq);
-
-  yield* write(title, undefined, 1.4, Easing.easeInOutCubic);
-  yield* eq.opacityTo(1, 0.5);
-  yield* waitFor(0.6);
-  yield* eq.edit("\\\\sum_{k=1}^{n} k = \\\\frac{n(n+1)}{2}", 0.85);
-  yield* waitFor(0.8);
-  yield* eq.edit("\\\\int_{0}^{\\\\infty} e^{-x^{2}} \\\\, dx = \\\\frac{\\\\sqrt{\\\\pi}}{2}", 0.9);
-  yield* all(scene.effects.bloom(0.38, 0.4).to(0.1, 0.6), waitFor(1.0));
-});
-`,
-  },
 };
 
 function parseArgs(argv) {
@@ -270,7 +222,7 @@ ${BOLD}Usage:${RESET}
   npm create beast-canvas@latest [project-name] [options]
 
 ${BOLD}Options:${RESET}
-  -t, --template <name>   Template: starter | 3d | math
+  -t, --template <name>   Template: starter | 3d
   -y, --yes               Accept defaults without prompting
   -h, --help              Show this help message
 `);
