@@ -12,6 +12,8 @@ export type { ThreadGenerator, ThreadYield } from "./Thread";
 export { createNumberSignal, createRef, createSignal, Signal, SignalVector3 } from "./signal";
 export type { CallableSignal, NumberSignal, Reference, SignalProp, TweenGenerator } from "./signal";
 export { clamp, colorSignal, computed, getDecoratedSignals, initial, signal } from "./decorators";
+export { evaluateBezierPoint, evaluateBezierTangent, followPath, springTo } from "./motion";
+export type { FollowPathOptions, SpringToOptions } from "./motion";
 export { all, animateAxis, any, chain, loop, sequence, tweenTo, waitFor } from "./flow";
 export type { AxisAccessor } from "./flow";
 export { setActiveTimeEventTracker, TimeEventTracker, waitUntil } from "./timeEvents";

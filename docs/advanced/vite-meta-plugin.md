@@ -6,12 +6,16 @@ Like Motion Canvas, Beast Canvas persists Studio settings and `waitUntil()` even
 
 ```ts
 import { defineConfig } from "vite";
-import { beastCanvasMetaPlugin } from "../packages/beast-canvas/src/vite-plugin";
+import { beastCanvasMetaPlugin } from "beast-canvas/vite-plugin";
 
 export default defineConfig({
   plugins: [beastCanvasMetaPlugin({ metaDir: "src/scenes" })],
 });
 ```
+
+The plugin also:
+- Ignores `**/*.meta` in `server.watch.ignored` so updating markers never reloads the page during export.
+- Defines `PACKAGE_VERSION` in both `define` and `optimizeDeps.esbuildOptions.define` so `mathjax-full` runs cleanly in browsers without `require is not defined`.
 
 ## Generated Files
 

@@ -8,10 +8,10 @@ import { Program } from "../core/Program";
 import { VertexArray } from "../core/VertexArray";
 import { Shape, ShapeOptions } from "./Shape";
 
-export type LightKind = "point" | "spot";
+export type LightKind = "point" | "spot" | "directional";
 
 export interface LightOptions extends ShapeOptions {
-  /** Light type: `"point"` radial glow or `"spot"` directional cone (defaults to `"point"`). */
+  /** Light type: `"point"`, `"spot"`, or `"directional"` (defaults to `"point"`). */
   kind?: LightKind;
   /** Light falloff radius in local units (defaults to `260`). */
   radius?: number;
@@ -23,6 +23,14 @@ export interface LightOptions extends ShapeOptions {
   falloff?: number;
   /** Cone half-angle in degrees when `kind === "spot"` (defaults to `32`). */
   coneAngle?: number;
+  /** Smooth penumbra edge softness for `"spot"` lights (`0..1`, defaults to `0.25`). */
+  coneSoftness?: number;
+  /** World-space direction vector for `"directional"` or `"spot"` lights. */
+  direction?: [number, number, number];
+  /** Cast real-time PCF shadows onto 3D meshes (`directional` / `spot`, defaults to `false`). */
+  castShadow?: boolean;
+  /** Depth bias preventing shadow acne (defaults to `0.0025`). */
+  shadowBias?: number;
   /** Render a subtle bright center emitter core (defaults to `true`). */
   showBulb?: boolean;
   /**
@@ -136,6 +144,10 @@ export class Light extends Shape {
   intensity: number;
   falloff: number;
   coneAngle: number;
+  coneSoftness: number;
+  direction: [number, number, number];
+  castShadow: boolean;
+  shadowBias: number;
   showBulb: boolean;
   showGlow: boolean;
   private mvp = new Matrix4();
@@ -151,6 +163,10 @@ export class Light extends Shape {
     this.intensity = options.intensity ?? 1.0;
     this.falloff = options.falloff ?? 2.0;
     this.coneAngle = options.coneAngle ?? 32;
+    this.coneSoftness = options.coneSoftness ?? 0.25;
+    this.direction = options.direction ?? [0, -0.7, -0.7];
+    this.castShadow = options.castShadow ?? false;
+    this.shadowBias = options.shadowBias ?? 0.0025;
     this.showBulb = options.showBulb ?? true;
     this.showGlow = options.showGlow ?? true;
   }

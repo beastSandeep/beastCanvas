@@ -199,6 +199,10 @@ export default makeScene("studio-3d", function* (scene) {
 });
 `,
   },
+  physics: {
+    label: "Physics — Projectile Motion + Topographic Shader + Vectors",
+    assetDir: "physics",
+  },
 };
 
 function parseArgs(argv) {
@@ -222,7 +226,7 @@ ${BOLD}Usage:${RESET}
   npm create beast-canvas@latest [project-name] [options]
 
 ${BOLD}Options:${RESET}
-  -t, --template <name>   Template: starter | 3d
+  -t, --template <name>   Template: starter | 3d | physics
   -y, --yes               Accept defaults without prompting
   -h, --help              Show this help message
 `);
@@ -332,6 +336,7 @@ async function main() {
           module: "ESNext",
           moduleResolution: "Bundler",
           lib: ["ES2020", "DOM", "DOM.Iterable"],
+          types: ["vite/client"],
           strict: true,
           skipLibCheck: true,
           experimentalDecorators: true,
@@ -405,7 +410,12 @@ createStudio({
     "utf-8",
   );
 
-  fs.writeFileSync(path.join(root, "src", "scenes", "01-intro.ts"), chosen.scene, "utf-8");
+  if (chosen.assetDir) {
+    const srcDir = path.join(__dirname, "..", "assets", chosen.assetDir);
+    fs.cpSync(srcDir, path.join(root, "src", "scenes"), { recursive: true });
+  } else {
+    fs.writeFileSync(path.join(root, "src", "scenes", "01-intro.ts"), chosen.scene, "utf-8");
+  }
 
   fs.writeFileSync(
     path.join(root, ".gitignore"),

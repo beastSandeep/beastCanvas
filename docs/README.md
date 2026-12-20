@@ -20,9 +20,18 @@ Welcome to **Beast Canvas** — a TypeScript **WebGL2** code-to-animation engine
 - [Bezier Curve](./components/bezier.md) — `BezierCurve` + Edit Mode control handles
 - [Text (`Txt`)](./components/text.md) — Custom fonts, system font picker, `split()`, `typewriter`, `countTo`
 - [Code](./components/code.md) — Syntax highlighting, `getLineBBox()`, `append()`, `replace()`
-- [LaTeX (`Latex`)](./components/latex.md) — Offline stacked fractions, roots, scripts, Greek symbols
+- [LaTeX (`Latex`)](./components/latex.md) — MathJax-powered synchronous TeX → SVG vector rendering
+- [Images, SVG & Video](./components/media.md) — `Img`, `Svg`, `Video` with SDF rounded corners, `fit`, `tint`, and reactive `time` scrubbing
 - [Lights (`Light`)](./components/lights.md) — Additive `point` and `spot` WebGL2 lights
 - [Custom Components](./components/custom-components.md) — Composite components & custom WebGL2 shader shapes
+
+### Interactive Documentation Site
+Run the interactive web docs locally:
+```bash
+npm run docs          # dev server for docs-site/
+npm run build:docs    # static build to docs-site/dist/
+npm run preview:docs  # preview the built docs-site
+```
 
 ### Advanced
 - [Effects & FBO Pipeline](./advanced/effects-and-fbo.md) — MSAA FBO, `scene.effects`, per-shape `shape.fx`, separable Gaussian blur/bloom

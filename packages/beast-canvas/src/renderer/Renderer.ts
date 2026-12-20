@@ -9,8 +9,10 @@ import { Light } from "../shapes/Light";
 import { Shape } from "../shapes/Shape";
 import { Camera } from "./Camera";
 import { runCustomShader } from "./CustomShader";
+import { createStudioEnvironmentTexture, setActiveEnvironment } from "./Environment";
 import { MAX_SCENE_LIGHTS, setActiveSceneLights, ViewMode } from "./Lighting";
 import { PostProcess } from "./PostProcess";
+import { ShadowMap } from "./ShadowMap";
 
 export interface RendererOptions {
   /** Pass `true` to enable built-in debugging, or supply a configured `Debug` instance. */
@@ -61,13 +63,22 @@ export class Renderer {
   alphaBlend: boolean;
   /** Enable/disable `gl.CULL_FACE` backface culling (defaults to `false`). */
   cullFace: boolean;
-  /** 3D visualization mode (`"solid"`, `"wireframe"`, `"vertex"`, `"normals"`). */
+  /** Enable/disable real-time PCF shadows for `Light` nodes with `castShadow: true`. */
+  showShadows = true;
+  /** Procedural studio IBL reflection intensity (`0` disables reflections). Defaults to `0.55`. */
+  envIntensity = 0.55;
+  /** 3D visualization mode (`"solid"`, `"solid-wire"`, `"wireframe"`, `"vertex"`, `"normals"`). */
   viewMode: ViewMode = "solid";
 
+  private lightKinds = new Float32Array(MAX_SCENE_LIGHTS);
   private lightPositions = new Float32Array(MAX_SCENE_LIGHTS * 3);
+  private lightDirections = new Float32Array(MAX_SCENE_LIGHTS * 3);
   private lightColors = new Float32Array(MAX_SCENE_LIGHTS * 3);
   private lightIntensities = new Float32Array(MAX_SCENE_LIGHTS);
   private lightRadii = new Float32Array(MAX_SCENE_LIGHTS);
+  private lightConeCos = new Float32Array(MAX_SCENE_LIGHTS);
+  private lightConeSoft = new Float32Array(MAX_SCENE_LIGHTS);
+  private shadowMap: ShadowMap | null = null;
 
   private _msaaSamples: number;
   private fbo: Framebuffer | null = null;
@@ -209,12 +220,13 @@ export class Renderer {
     // Step 1: Recursively collect visible shapes and compute world transforms/opacities
     const items: RenderItem[] = [];
     const collect = (shape: Shape, parentMatrix: Matrix4 | null, parentOpacity: number): void => {
+      // Sync reactive axis getters before visibility culling so hidden nodes stay live
+      shape.syncReactiveProps();
       const worldOpacity = parentOpacity * shape.opacity;
       const isVisible = shape.visible && worldOpacity > 0;
       this.debug.recordShape(isVisible);
       if (!isVisible) return;
 
-      shape.syncReactiveProps();
       const local = shape.getMatrix();
       // Copy matrix per node so sibling transforms never overwrite each other
       const worldMatrix = parentMatrix ? new Matrix4(parentMatrix).multiply(local) : new Matrix4(local);
@@ -241,33 +253,102 @@ export class Renderer {
       collect(rootShape, null, 1);
     }
 
-    // Gather up to MAX_SCENE_LIGHTS active Light nodes for real 3D Blinn-Phong shading
+    // Gather up to MAX_SCENE_LIGHTS active Light nodes for real 3D Blinn-Phong shading + shadows
     let lightCount = 0;
+    let shadowLight: { shape: Light; pos: [number, number, number]; dir: [number, number, number] } | null = null;
     for (const item of items) {
       if (lightCount >= MAX_SCENE_LIGHTS) break;
       if (item.shape instanceof Light) {
         const me = item.worldMatrix.elements;
         const c = Color.toRGBA(item.shape.fill as SolidColorInput);
-        this.lightPositions[lightCount * 3] = me[12];
-        this.lightPositions[lightCount * 3 + 1] = me[13];
-        this.lightPositions[lightCount * 3 + 2] = me[14];
+        const lx = me[12], ly = me[13], lz = me[14];
+        const kindNum = item.shape.kind === "directional" ? 2 : item.shape.kind === "spot" ? 1 : 0;
+        const dRaw = item.shape.direction;
+        const dLen = Math.hypot(dRaw[0], dRaw[1], dRaw[2]) || 1;
+        const dx = dRaw[0] / dLen, dy = dRaw[1] / dLen, dz = dRaw[2] / dLen;
+        this.lightKinds[lightCount] = kindNum;
+        this.lightPositions[lightCount * 3] = lx;
+        this.lightPositions[lightCount * 3 + 1] = ly;
+        this.lightPositions[lightCount * 3 + 2] = lz;
+        this.lightDirections[lightCount * 3] = dx;
+        this.lightDirections[lightCount * 3 + 1] = dy;
+        this.lightDirections[lightCount * 3 + 2] = dz;
         this.lightColors[lightCount * 3] = c[0];
         this.lightColors[lightCount * 3 + 1] = c[1];
         this.lightColors[lightCount * 3 + 2] = c[2];
         this.lightIntensities[lightCount] = item.shape.intensity * item.worldOpacity;
         this.lightRadii[lightCount] = item.shape.radius;
+        this.lightConeCos[lightCount] = Math.cos((Math.max(4, Math.min(89, item.shape.coneAngle)) * Math.PI) / 180);
+        this.lightConeSoft[lightCount] = item.shape.coneSoftness;
+        if (
+          !shadowLight &&
+          this.showShadows &&
+          item.shape.castShadow &&
+          (item.shape.kind === "directional" || item.shape.kind === "spot")
+        ) {
+          shadowLight = { shape: item.shape, pos: [lx, ly, lz], dir: [dx, dy, dz] };
+        }
         lightCount++;
       }
     }
+
+    // Bind procedural studio IBL environment map
+    if (this.envIntensity > 0.001) {
+      setActiveEnvironment(this.ctx, createStudioEnvironmentTexture(this.ctx), this.envIntensity);
+    } else {
+      setActiveEnvironment(this.ctx, null, 0);
+    }
+
+    // Optional shadow depth pass for primary shadow-casting directional/spot light
+    if (shadowLight) {
+      if (!this.shadowMap) this.shadowMap = new ShadowMap(this.ctx, { resolution: 2048 });
+      this.shadowMap.configureLight(
+        shadowLight.shape.kind === "directional" ? "directional" : "spot",
+        shadowLight.pos,
+        shadowLight.dir,
+        shadowLight.shape.coneAngle,
+        shadowLight.shape.radius,
+        shadowLight.shape.shadowBias,
+      );
+      const depthProg = this.shadowMap.begin();
+      if (depthProg) {
+        const savedMode = this.viewMode;
+        for (const item of items) {
+          if (!item.opaque || item.shape instanceof Light) continue;
+          const drawDepth = (item.shape as unknown as {
+            drawDepth?: (c: GLContext, m: Matrix4, ls: Matrix4) => void;
+          }).drawDepth;
+          if (typeof drawDepth === "function") {
+            drawDepth.call(item.shape, this.ctx, item.worldMatrix, this.shadowMap.lightSpaceMatrix);
+          }
+        }
+        this.viewMode = savedMode;
+        this.shadowMap.end();
+        // Rebind main FBO + viewport after shadow pass
+        if (useMsaaFbo && this.fbo) this.fbo.bind();
+        else if (useResolveFbo && this.resolveFbo) this.resolveFbo.bind();
+        else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, pw, ph);
+        applyPipelineState();
+      }
+    } else if (this.shadowMap) {
+      this.shadowMap.hasShadow = false;
+    }
+
     setActiveSceneLights(this.ctx, {
       count: lightCount,
+      kinds: this.lightKinds,
       positions: this.lightPositions,
+      directions: this.lightDirections,
       colors: this.lightColors,
       intensities: this.lightIntensities,
       radii: this.lightRadii,
+      coneCos: this.lightConeCos,
+      coneSoft: this.lightConeSoft,
       cameraPos: [camera.position.x(), camera.position.y(), camera.position.z()],
       ambientColor: [0.22, 0.24, 0.3],
       viewMode: this.viewMode,
+      shadowUniforms: this.shadowMap?.getUniforms() ?? { uHasShadow: 0 },
     });
 
     const activeMainFbo = useMsaaFbo

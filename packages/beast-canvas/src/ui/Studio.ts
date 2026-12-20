@@ -21,6 +21,7 @@ import { Txt } from "../shapes/2D/Txt";
 import { Cube } from "../shapes/3D/Cube";
 import { Cylinder } from "../shapes/3D/Cylinder";
 import { Cone } from "../shapes/3D/Cone";
+import { parseGLB } from "../shapes/3D/GLTFModel";
 import { Mesh3D } from "../shapes/3D/Mesh3D";
 import { Sphere } from "../shapes/3D/Sphere";
 import { Torus } from "../shapes/3D/Torus";
@@ -40,6 +41,7 @@ import {
   syncMetaToDisk,
 } from "./meta";
 import { BEAST_LOGO_DATA_URL } from "./logo";
+import { InteractionCanvas, InteractionHandle } from "./InteractionCanvas";
 import {
   exportFramesSequence,
   exportVideoWebCodecs,
@@ -601,6 +603,10 @@ function injectStyles(): void {
       font-family: ui-monospace, monospace;
       font-size: 10px;
       color: var(--mc-text-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.4;
     }
     .mc-canvas-area {
       flex: 1;
@@ -668,6 +674,17 @@ function injectStyles(): void {
       pointer-events: none;
       z-index: 6;
     }
+    .mc-canvas-wrap canvas.mc-interaction-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: none !important;
+      max-height: none !important;
+      z-index: 6;
+      pointer-events: auto;
+      touch-action: none;
+    }
     .mc-bezier-handle {
       pointer-events: auto;
       cursor: grab;
@@ -691,12 +708,39 @@ function injectStyles(): void {
     }
     .mc-top-hud {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: center;
       gap: 6px;
+      flex-shrink: 0;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: 10px;
       color: var(--mc-text-muted);
+    }
+    .mc-stage-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      min-width: 0;
+    }
+    .mc-badge-mouse {
+      width: 158px;
+      text-align: center;
+      color: #e2e8f0;
+      border-color: #3a3a3a;
+    }
+    .mc-badge-zoom {
+      width: 48px;
+      text-align: center;
+    }
+    .mc-badge-res {
+      width: 82px;
+      text-align: center;
+    }
+    .mc-badge-stats {
+      width: 144px;
+      text-align: center;
     }
     .mc-curve-svg {
       width: 100%;
@@ -1315,7 +1359,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     fps: initialFps = 60,
     debug = true,
     showDebugOverlay = true,
-    autoPlay = true,
+    autoPlay = false,
     loop: initialLoop = true,
     title = "Beast Canvas",
     maxMeasureSeconds = 20,
@@ -1548,9 +1592,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   stageTitle.append(stageDot, stageBrand, stageSceneBadge);
 
   const stageRight = document.createElement("div");
-  stageRight.style.display = "flex";
-  stageRight.style.alignItems = "center";
-  stageRight.style.gap = "6px";
+  stageRight.className = "mc-stage-right";
 
   const editModeBadge = document.createElement("span");
   editModeBadge.className = "mc-edit-badge";
@@ -1580,23 +1622,35 @@ export function createStudio(options: StudioOptions): StudioHandle {
   const topHud = document.createElement("div");
   topHud.className = "mc-top-hud";
   const mouseBadge = document.createElement("span");
-  mouseBadge.className = "mc-badge";
+  mouseBadge.className = "mc-badge mc-badge-mouse";
   mouseBadge.title = "Live cursor coordinates in world space (center origin)";
-  mouseBadge.textContent = "X: 0  Y: 0";
+  mouseBadge.textContent = "X: —  Y: —";
   const viewZoomBadge = document.createElement("span");
-  viewZoomBadge.className = "mc-badge";
+  viewZoomBadge.className = "mc-badge mc-badge-zoom";
   viewZoomBadge.title =
     "Viewport zoom (Wheel to zoom, Middle-drag / Alt+drag to pan, Dbl-click to reset)";
   viewZoomBadge.textContent = "100%";
   const resBadge = document.createElement("span");
-  resBadge.className = "mc-badge";
+  resBadge.className = "mc-badge mc-badge-res";
   resBadge.title = "Preview canvas resolution";
   resBadge.textContent = `${initWidth} × ${initHeight}`;
   const liveStatsBadge = document.createElement("span");
-  liveStatsBadge.className = "mc-badge";
+  liveStatsBadge.className = "mc-badge mc-badge-stats";
   liveStatsBadge.title = "Draw calls and frame render time";
   liveStatsBadge.textContent = "0 draws · 0.00ms";
   topHud.append(mouseBadge, viewZoomBadge, resBadge, liveStatsBadge);
+
+  const updateMouseBadge = () => {
+    if (!mouseInsideCanvas) {
+      mouseBadge.textContent = heldAxis
+        ? `X: —  Y: —  [${heldAxis.toUpperCase()}]`
+        : "X: —  Y: —";
+      return;
+    }
+    mouseBadge.textContent = heldAxis
+      ? `X: ${mouseWorldX}  Y: ${mouseWorldY}  [${heldAxis.toUpperCase()}]`
+      : `X: ${mouseWorldX}  Y: ${mouseWorldY}`;
+  };
 
   const viewModeSel = document.createElement("select");
   viewModeSel.className = "mc-select";
@@ -1607,6 +1661,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   (
     [
       ["solid", "Solid"],
+      ["solid-wire", "Solid + Wire"],
       ["wireframe", "Wireframe"],
       ["vertex", "Vertex"],
       ["normals", "Normals"],
@@ -1618,7 +1673,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     viewModeSel.appendChild(opt);
   });
   viewModeSel.onchange = () => {
-    renderer.viewMode = viewModeSel.value as "solid" | "wireframe" | "vertex" | "normals";
+    renderer.viewMode = viewModeSel.value as "solid" | "solid-wire" | "wireframe" | "vertex" | "normals";
     renderCurrent();
   };
 
@@ -1645,6 +1700,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
   // Track live mouse coordinates over canvas for Top Bar HUD + direct drag-to-move selected shape
   // Viewport zoom (wheel) & pan (middle-drag / Alt+left-drag)
   let draggingShape = false;
+  let isDraggingGizmo = false;
+  let heldAxis: "x" | "y" | "z" | null = null;
+  let dragStartShapeZ = 0;
+  let dragStartMouseX = 0;
   let panningView = false;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
@@ -1686,6 +1745,13 @@ export function createStudio(options: StudioOptions): StudioHandle {
       panViewOrigY = viewPanY;
       canvasArea.style.cursor = "grabbing";
       canvasArea.setPointerCapture(e.pointerId);
+      return;
+    }
+    // Left-clicking the backdrop outside the canvas clears selection
+    if (e.button === 0 && e.target === canvasArea && selectedShape) {
+      selectedShape = null;
+      syncBezierHandles();
+      if (drawerOpen) renderDrawer();
     }
   });
   canvasArea.addEventListener("pointermove", (e) => {
@@ -1702,11 +1768,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
     }
   });
 
-  // Interactive SVG overlay for BezierCurve control handles (active in Edit Mode)
-  const svgNS = "http://www.w3.org/2000/svg";
-  const bezierOverlay = document.createElementNS(svgNS, "svg");
-  bezierOverlay.classList.add("mc-bezier-overlay");
-  canvasWrap.appendChild(bezierOverlay);
+  // Dedicated Canvas 2 (`bitmaprenderer`) layered over Canvas 1 (`webgl2`) for all interactions & gizmos
+  const interactionCanvas = new InteractionCanvas();
+  const overlayEl = interactionCanvas.canvas;
+  let activeGizmoHud: string | null = null;
 
   const setEditMode = (next: boolean) => {
     editMode = next;
@@ -1720,526 +1785,633 @@ export function createStudio(options: StudioOptions): StudioHandle {
   };
   editModeBtn.onclick = () => setEditMode(!editMode);
 
+  const drawRoundedRect = (
+    c2d: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+  ) => {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    c2d.beginPath();
+    c2d.moveTo(x + rr, y);
+    c2d.arcTo(x + w, y, x + w, y + h, rr);
+    c2d.arcTo(x + w, y + h, x, y + h, rr);
+    c2d.arcTo(x, y + h, x, y, rr);
+    c2d.arcTo(x, y, x + w, y, rr);
+    c2d.closePath();
+  };
+
   const syncBezierHandles = () => {
-    bezierOverlay.innerHTML = "";
-    if (!selectedShape) return;
-    bezierOverlay.setAttribute("viewBox", `0 0 ${ctx.width} ${ctx.height}`);
+    if (!selectedShape) {
+      activeGizmoHud = null;
+      interactionCanvas.clear();
+      return;
+    }
 
     const shape = selectedShape;
     const cx = shape.position.x();
     const cy = shape.position.y();
-    const toSvg = (wx: number, wy: number): [number, number] => [
+    const toScreen = (wx: number, wy: number): [number, number] => [
       ctx.width * 0.5 + wx,
       ctx.height * 0.5 - wy,
     ];
 
-    // Compute exact projected screen/SVG-space bounding box via full worldMatrix * viewProj
-    const getProjectedBox = () =>
-      BBox.fromProjectedShape(
-        shape as unknown as Parameters<typeof BBox.fromProjectedShape>[0],
-        getShapeWorldMatrix(shape),
-        camera.getViewProjection(ctx.width, ctx.height),
-        ctx.width,
-        ctx.height,
-      );
+    const pBox = BBox.fromProjectedShape(
+      shape as unknown as Parameters<typeof BBox.fromProjectedShape>[0],
+      getShapeWorldMatrix(shape),
+      camera.getViewProjection(ctx.width, ctx.height),
+      ctx.width,
+      ctx.height,
+    );
 
-    // If Edit Mode is OFF, draw a crisp projected BBox selection outline, corner squares, name & size badge
-    if (!editMode) {
-      const pBox = getProjectedBox();
-      const pad = 4;
-      const bx = pBox.x - pad;
-      const by = pBox.y - pad;
-      const bw = Math.max(8, pBox.width + pad * 2);
-      const bh = Math.max(8, pBox.height + pad * 2);
+    interactionCanvas.present(ctx.width, ctx.height, (c2d, _vw, _vh, registerHandle) => {
+      c2d.lineJoin = "round";
+      c2d.lineCap = "round";
 
-      const box = document.createElementNS(svgNS, "rect");
-      box.setAttribute("x", String(bx));
-      box.setAttribute("y", String(by));
-      box.setAttribute("width", String(bw));
-      box.setAttribute("height", String(bh));
-      box.setAttribute("fill", "rgba(51,166,255,0.06)");
-      box.setAttribute("stroke", "rgba(51,166,255,0.85)");
-      box.setAttribute("stroke-width", "1.5");
-      box.setAttribute("stroke-dasharray", "6 4");
-      box.setAttribute("rx", "2");
-      bezierOverlay.appendChild(box);
+      // If Edit Mode is OFF, draw crisp projected BBox selection outline + corner squares + name/size labels
+      if (!editMode) {
+        const pad = 4;
+        const bx = pBox.x - pad;
+        const by = pBox.y - pad;
+        const bw = Math.max(8, pBox.width + pad * 2);
+        const bh = Math.max(8, pBox.height + pad * 2);
 
-      // Four corner anchor squares
-      const hs = 6;
-      const corners: Array<[number, number]> = [
-        [bx, by],
-        [bx + bw, by],
-        [bx + bw, by + bh],
-        [bx, by + bh],
-      ];
-      for (const [px, py] of corners) {
-        const sq = document.createElementNS(svgNS, "rect");
-        sq.setAttribute("x", String(px - hs * 0.5));
-        sq.setAttribute("y", String(py - hs * 0.5));
-        sq.setAttribute("width", String(hs));
-        sq.setAttribute("height", String(hs));
-        sq.setAttribute("fill", "#0b1120");
-        sq.setAttribute("stroke", "#52bbff");
-        sq.setAttribute("stroke-width", "1.5");
-        bezierOverlay.appendChild(sq);
-      }
+        drawRoundedRect(c2d, bx, by, bw, bh, 2);
+        c2d.fillStyle = "rgba(51,166,255,0.06)";
+        c2d.fill();
+        c2d.save();
+        c2d.setLineDash([6, 4]);
+        c2d.strokeStyle = "rgba(51,166,255,0.85)";
+        c2d.lineWidth = 1.5;
+        c2d.stroke();
+        c2d.restore();
 
-      // Name label above top-left corner
-      const tag = document.createElementNS(svgNS, "text");
-      tag.setAttribute("x", String(bx + 2));
-      tag.setAttribute("y", String(by - 8));
-      tag.setAttribute("fill", "#52bbff");
-      tag.setAttribute("font-size", "13");
-      tag.setAttribute("font-family", "'JetBrains Mono', monospace");
-      tag.setAttribute("font-weight", "700");
-      tag.textContent = `${shape.name || shape.constructor.name}`;
-
-      // Live dimensions readout below bottom-center
-      const dim = document.createElementNS(svgNS, "text");
-      dim.setAttribute("x", String(bx + bw * 0.5));
-      dim.setAttribute("y", String(by + bh + 16));
-      dim.setAttribute("fill", "rgba(148,163,184,0.92)");
-      dim.setAttribute("font-size", "11");
-      dim.setAttribute("text-anchor", "middle");
-      dim.setAttribute("font-family", "'JetBrains Mono', monospace");
-      dim.textContent = `${Math.round(pBox.width)} × ${Math.round(pBox.height)}`;
-
-      bezierOverlay.append(tag, dim);
-      return;
-    }
-
-    const startSvgDrag = (
-      el: SVGElement,
-      onDrag: (wx: number, wy: number, startWx: number, startWy: number) => void,
-    ) => {
-      el.addEventListener("pointerdown", (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        const r0 = canvasEl.getBoundingClientRect();
-        const startWx = ((e.clientX - r0.left) / Math.max(1, r0.width) - 0.5) * ctx.width;
-        const startWy = (0.5 - (e.clientY - r0.top) / Math.max(1, r0.height)) * ctx.height;
-        const onMove = (ev: PointerEvent) => {
-          const rect = canvasEl.getBoundingClientRect();
-          const wx = ((ev.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * ctx.width;
-          const wy = (0.5 - (ev.clientY - rect.top) / Math.max(1, rect.height)) * ctx.height;
-          onDrag(wx, wy, startWx, startWy);
-          for (const fn of valueUpdaters) fn();
-          renderCurrent();
-          syncBezierHandles();
-          if (activeTab === "generator" && drawerOpen) renderDrawer();
-        };
-        const onUp = () => {
-          window.removeEventListener("pointermove", onMove);
-          window.removeEventListener("pointerup", onUp);
-        };
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onUp);
-      });
-    };
-
-    // --- BezierCurve dedicated control handles ---
-    if (shape instanceof BezierCurve) {
-      const curve = shape;
-      const s0 = toSvg(cx + curve.p0[0], cy + curve.p0[1]);
-      const s1 = toSvg(cx + curve.p1[0], cy + curve.p1[1]);
-      const s2 = toSvg(cx + curve.p2[0], cy + curve.p2[1]);
-      const s3 = toSvg(cx + curve.p3[0], cy + curve.p3[1]);
-
-      const makeLine = (a: [number, number], b: [number, number]) => {
-        const l = document.createElementNS(svgNS, "line");
-        l.setAttribute("x1", String(a[0]));
-        l.setAttribute("y1", String(a[1]));
-        l.setAttribute("x2", String(b[0]));
-        l.setAttribute("y2", String(b[1]));
-        l.setAttribute("stroke", "rgba(255,255,255,0.48)");
-        l.setAttribute("stroke-width", "1.2");
-        l.setAttribute("stroke-dasharray", "4 3");
-        return l;
-      };
-      bezierOverlay.append(makeLine(s0, s1), makeLine(s3, s2));
-
-      const handleDefs: { key: "p0" | "p1" | "p2" | "p3"; pos: [number, number]; color: string }[] =
-        [
-          { key: "p0", pos: s0, color: "#33a6ff" },
-          { key: "p1", pos: s1, color: "#f87171" },
-          { key: "p2", pos: s2, color: "#4ade80" },
-          { key: "p3", pos: s3, color: "#33a6ff" },
+        const hs = 6;
+        const corners: Array<[number, number]> = [
+          [bx, by],
+          [bx + bw, by],
+          [bx + bw, by + bh],
+          [bx, by + bh],
         ];
-      for (const def of handleDefs) {
-        const dot = document.createElementNS(svgNS, "circle");
-        dot.setAttribute("cx", String(def.pos[0]));
-        dot.setAttribute("cy", String(def.pos[1]));
-        dot.setAttribute("r", "6.5");
-        dot.setAttribute("fill", def.color);
-        dot.classList.add("mc-bezier-handle");
-        dot.setAttribute("data-handle", def.key);
-        startSvgDrag(dot, (wx, wy) => {
-          curve[def.key] = [
-            Math.round(wx - curve.position.x()),
-            Math.round(wy - curve.position.y()),
-          ];
-        });
-        bezierOverlay.appendChild(dot);
+        for (const [px, py] of corners) {
+          c2d.fillStyle = "#0b1120";
+          c2d.strokeStyle = "#52bbff";
+          c2d.lineWidth = 1.5;
+          c2d.fillRect(px - hs * 0.5, py - hs * 0.5, hs, hs);
+          c2d.strokeRect(px - hs * 0.5, py - hs * 0.5, hs, hs);
+        }
+
+        c2d.font = "700 13px 'JetBrains Mono', ui-monospace, monospace";
+        c2d.fillStyle = "#52bbff";
+        c2d.textAlign = "left";
+        c2d.textBaseline = "bottom";
+        c2d.fillText(`${shape.name || shape.constructor.name}`, bx + 2, by - 5);
+
+        c2d.font = "500 11px 'JetBrains Mono', ui-monospace, monospace";
+        c2d.fillStyle = "rgba(148,163,184,0.95)";
+        c2d.textAlign = "center";
+        c2d.textBaseline = "top";
+        c2d.fillText(`${Math.round(pBox.width)} × ${Math.round(pBox.height)}`, bx + bw * 0.5, by + bh + 6);
+        return;
       }
-      return;
-    }
 
-    // --- Upgraded Pro Transform Gizmo (Projected BBox + 4 Corner Scale + 4 Edge Scale + X/Y Move + Snap Rotate + Live HUD) ---
-    const pBox = getProjectedBox();
-    const bx = pBox.x;
-    const by = pBox.y;
-    const bw = Math.max(12, pBox.width);
-    const bh = Math.max(12, pBox.height);
-    const ox = bx + bw * 0.5;
-    const oy = by + bh * 0.5;
+      // --- BezierCurve dedicated control handles ---
+      if (shape instanceof BezierCurve) {
+        const curve = shape;
+        const s0 = toScreen(cx + curve.p0[0], cy + curve.p0[1]);
+        const s1 = toScreen(cx + curve.p1[0], cy + curve.p1[1]);
+        const s2 = toScreen(cx + curve.p2[0], cy + curve.p2[1]);
+        const s3 = toScreen(cx + curve.p3[0], cy + curve.p3[1]);
 
-    // Live tooltip shown while dragging any gizmo handle
-    const hudPill = document.createElementNS(svgNS, "text");
-    hudPill.setAttribute("x", String(ox));
-    hudPill.setAttribute("y", String(by + bh + 22));
-    hudPill.setAttribute("text-anchor", "middle");
-    hudPill.setAttribute("fill", "#e0f2fe");
-    hudPill.setAttribute("font-size", "12");
-    hudPill.setAttribute("font-family", "'JetBrains Mono', monospace");
-    hudPill.setAttribute("font-weight", "700");
-    hudPill.style.pointerEvents = "none";
-    hudPill.style.filter = "drop-shadow(0 1px 3px rgba(0,0,0,0.9))";
-    hudPill.textContent = `${shape.name || shape.constructor.name}  •  ${Math.round(pBox.width)} × ${Math.round(pBox.height)}`;
+        c2d.save();
+        c2d.setLineDash([4, 3]);
+        c2d.strokeStyle = "rgba(255,255,255,0.48)";
+        c2d.lineWidth = 1.25;
+        c2d.beginPath();
+        c2d.moveTo(s0[0], s0[1]);
+        c2d.lineTo(s1[0], s1[1]);
+        c2d.moveTo(s3[0], s3[1]);
+        c2d.lineTo(s2[0], s2[1]);
+        c2d.stroke();
+        c2d.restore();
 
-    const setHud = (msg: string) => {
-      hudPill.textContent = msg;
-    };
+        const handleDefs: { key: "p0" | "p1" | "p2" | "p3"; pos: [number, number]; color: string }[] =
+          [
+            { key: "p0", pos: s0, color: "#33a6ff" },
+            { key: "p1", pos: s1, color: "#f87171" },
+            { key: "p2", pos: s2, color: "#4ade80" },
+            { key: "p3", pos: s3, color: "#33a6ff" },
+          ];
+        for (const def of handleDefs) {
+          c2d.beginPath();
+          c2d.arc(def.pos[0], def.pos[1], 6.5, 0, Math.PI * 2);
+          c2d.fillStyle = def.color;
+          c2d.fill();
+          c2d.strokeStyle = "#0b1120";
+          c2d.lineWidth = 1.6;
+          c2d.stroke();
 
-    const startGizmoDrag = (
-      el: SVGElement,
-      onDrag: (wx: number, wy: number, swx: number, swy: number, ev: PointerEvent) => void,
-    ) => {
-      el.addEventListener("pointerdown", (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        const r0 = canvasEl.getBoundingClientRect();
-        const startWx = ((e.clientX - r0.left) / Math.max(1, r0.width) - 0.5) * ctx.width;
-        const startWy = (0.5 - (e.clientY - r0.top) / Math.max(1, r0.height)) * ctx.height;
-        const onMove = (ev: PointerEvent) => {
-          const r = canvasEl.getBoundingClientRect();
-          const wx = ((ev.clientX - r.left) / Math.max(1, r.width) - 0.5) * ctx.width;
-          const wy = (0.5 - (ev.clientY - r.top) / Math.max(1, r.height)) * ctx.height;
-          onDrag(wx, wy, startWx, startWy, ev);
-          renderCurrent();
-        };
-        const onUp = (ev: PointerEvent) => {
-          try {
-            el.releasePointerCapture(ev.pointerId);
-          } catch {
-            // ignore
+          registerHandle({
+            id: `bezier:${def.key}`,
+            cursor: "grab",
+            hitTest: (sx, sy) => Math.hypot(sx - def.pos[0], sy - def.pos[1]) <= 11,
+            onDrag: (wx, wy) => {
+              curve[def.key] = [
+                Math.round(wx - curve.position.x()),
+                Math.round(wy - curve.position.y()),
+              ];
+              return `${def.key.toUpperCase()}: ${curve[def.key][0]}, ${curve[def.key][1]}`;
+            },
+          });
+        }
+        return;
+      }
+
+      // --- Upgraded Pro Transform Gizmo on `bitmaprenderer` Canvas ---
+      const bx = pBox.x;
+      const by = pBox.y;
+      const bw = Math.max(12, pBox.width);
+      const bh = Math.max(12, pBox.height);
+      const ox = bx + bw * 0.5;
+      const oy = by + bh * 0.5;
+
+      const startX = cx;
+      const startY = cy;
+      const startZ = shape.position.z();
+      const startSx = shape.scale.x();
+      const startSy = shape.scale.y();
+      const startSz = shape.scale.z();
+      const startRx = shape.rotation.x();
+      const startRy = shape.rotation.y();
+      const startDist = Math.max(12, Math.hypot(bw * 0.5, bh * 0.5));
+      const baseHalfW = Math.max(6, bw * 0.5);
+      const baseHalfH = Math.max(6, bh * 0.5);
+
+      // Optional Blender-style axis-lock guide line while holding X / Y / Z
+      if (heldAxis) {
+        c2d.save();
+        c2d.setLineDash([8, 6]);
+        c2d.lineWidth = 1.25;
+        if (heldAxis === "x") {
+          c2d.strokeStyle = "rgba(248,113,113,0.55)";
+          c2d.beginPath();
+          c2d.moveTo(0, oy);
+          c2d.lineTo(ctx.width, oy);
+          c2d.stroke();
+        } else if (heldAxis === "y") {
+          c2d.strokeStyle = "rgba(74,222,128,0.55)";
+          c2d.beginPath();
+          c2d.moveTo(ox, 0);
+          c2d.lineTo(ox, ctx.height);
+          c2d.stroke();
+        } else {
+          c2d.strokeStyle = "rgba(96,165,250,0.55)";
+          c2d.beginPath();
+          c2d.arc(ox, oy, Math.max(bw, bh) * 0.65 + 36, 0, Math.PI * 2);
+          c2d.stroke();
+        }
+        c2d.restore();
+      }
+
+      // Subtle tinted BBox frame
+      drawRoundedRect(c2d, bx, by, bw, bh, 2);
+      c2d.fillStyle = "rgba(56,189,248,0.05)";
+      c2d.fill();
+      c2d.save();
+      c2d.setLineDash([6, 3]);
+      c2d.strokeStyle = "rgba(56,189,248,0.82)";
+      c2d.lineWidth = 1.4;
+      c2d.stroke();
+      c2d.restore();
+
+      // Subtle rotation guide ring
+      const rotRadius = Math.min(Math.max(bw, bh) * 0.5 + 28, 180);
+      c2d.save();
+      c2d.setLineDash([3, 4]);
+      c2d.strokeStyle = "rgba(251,191,36,0.28)";
+      c2d.lineWidth = 1;
+      c2d.beginPath();
+      c2d.arc(ox, oy, rotRadius, 0, Math.PI * 2);
+      c2d.stroke();
+      c2d.restore();
+
+      // 4 Corner Scale Handles (Shift locks uniform aspect ratio)
+      const cornerDefs: Array<{ x: number; y: number; cursor: string }> = [
+        { x: bx, y: by, cursor: "nwse-resize" },
+        { x: bx + bw, y: by, cursor: "nesw-resize" },
+        { x: bx + bw, y: by + bh, cursor: "nwse-resize" },
+        { x: bx, y: by + bh, cursor: "nesw-resize" },
+      ];
+      cornerDefs.forEach((c, idx) => {
+        drawRoundedRect(c2d, c.x - 5.5, c.y - 5.5, 11, 11, 2);
+        c2d.fillStyle = "#a78bfa";
+        c2d.fill();
+        c2d.strokeStyle = "#0b1120";
+        c2d.lineWidth = 1.5;
+        c2d.stroke();
+
+        registerHandle({
+          id: `gizmo:corner:${idx}`,
+          cursor: c.cursor,
+          hitTest: (sx, sy) => Math.abs(sx - c.x) <= 9 && Math.abs(sy - c.y) <= 9,
+          onDrag: (wx, wy, swx, _swy, ev) => {
+            if (heldAxis === "x") {
+              const fx = Math.max(0.1, Math.abs(wx - cx) / baseHalfW);
+              shape.scale.x(Number((startSx * fx).toFixed(2)));
+              return `Scale X: ${(startSx * fx).toFixed(2)}×`;
+            }
+            if (heldAxis === "y") {
+              const fy = Math.max(0.1, Math.abs(wy - cy) / baseHalfH);
+              shape.scale.y(Number((startSy * fy).toFixed(2)));
+              return `Scale Y: ${(startSy * fy).toFixed(2)}×`;
+            }
+            if (heldAxis === "z") {
+              const fz = Math.max(0.1, 1 + (wx - swx) / 140);
+              shape.scale.z(Number((startSz * fz).toFixed(2)));
+              return `Scale Z: ${(startSz * fz).toFixed(2)}×`;
+            }
+            if (ev.shiftKey) {
+              const curDist = Math.max(8, Math.hypot(wx - cx, wy - cy));
+              const factor = Math.max(0.1, curDist / startDist);
+              shape.scale.x(Number((startSx * factor).toFixed(2)));
+              shape.scale.y(Number((startSy * factor).toFixed(2)));
+              return `Scale: ${(startSx * factor).toFixed(2)}× (uniform)`;
+            }
+            const fx = Math.max(0.1, Math.abs(wx - cx) / baseHalfW);
+            const fy = Math.max(0.1, Math.abs(wy - cy) / baseHalfH);
+            shape.scale.x(Number((startSx * fx).toFixed(2)));
+            shape.scale.y(Number((startSy * fy).toFixed(2)));
+            return `Scale: ${(startSx * fx).toFixed(2)}×, ${(startSy * fy).toFixed(2)}×`;
+          },
+        });
+      });
+
+      // 4 Edge Midpoint Axis-Scale Bars
+      const edgeDefs: Array<{ x: number; y: number; axis: "x" | "y"; cursor: string }> = [
+        { x: bx + bw, y: oy, axis: "x", cursor: "ew-resize" },
+        { x: bx, y: oy, axis: "x", cursor: "ew-resize" },
+        { x: ox, y: by, axis: "y", cursor: "ns-resize" },
+        { x: ox, y: by + bh, axis: "y", cursor: "ns-resize" },
+      ];
+      edgeDefs.forEach((ed, idx) => {
+        const w = ed.axis === "x" ? 6 : 16;
+        const h = ed.axis === "x" ? 16 : 6;
+        drawRoundedRect(c2d, ed.x - w * 0.5, ed.y - h * 0.5, w, h, 2);
+        c2d.fillStyle = ed.axis === "x" ? "#f87171" : "#4ade80";
+        c2d.fill();
+        c2d.strokeStyle = "#0b1120";
+        c2d.lineWidth = 1.2;
+        c2d.stroke();
+
+        registerHandle({
+          id: `gizmo:edge:${idx}`,
+          cursor: ed.cursor,
+          hitTest: (sx, sy) => Math.abs(sx - ed.x) <= w * 0.5 + 6 && Math.abs(sy - ed.y) <= h * 0.5 + 6,
+          onDrag: (wx, wy) => {
+            if (ed.axis === "x") {
+              const fx = Math.max(0.1, Math.abs(wx - cx) / baseHalfW);
+              shape.scale.x(Number((startSx * fx).toFixed(2)));
+              return `Scale X: ${(startSx * fx).toFixed(2)}×`;
+            }
+            const fy = Math.max(0.1, Math.abs(wy - cy) / baseHalfH);
+            shape.scale.y(Number((startSy * fy).toFixed(2)));
+            return `Scale Y: ${(startSy * fy).toFixed(2)}×`;
+          },
+        });
+      });
+
+      // X-axis Move arrow (Red)
+      const axisLen = 62;
+      c2d.strokeStyle = "#f87171";
+      c2d.lineWidth = 2.6;
+      c2d.beginPath();
+      c2d.moveTo(ox, oy);
+      c2d.lineTo(ox + axisLen, oy);
+      c2d.stroke();
+      c2d.fillStyle = "#f87171";
+      c2d.beginPath();
+      c2d.moveTo(ox + axisLen + 12, oy);
+      c2d.lineTo(ox + axisLen - 2, oy - 6.5);
+      c2d.lineTo(ox + axisLen - 2, oy + 6.5);
+      c2d.closePath();
+      c2d.fill();
+      c2d.strokeStyle = "#0b1120";
+      c2d.lineWidth = 1.2;
+      c2d.stroke();
+
+      registerHandle({
+        id: "gizmo:x",
+        cursor: "ew-resize",
+        hitTest: (sx, sy) => sx >= ox + 12 && sx <= ox + axisLen + 16 && Math.abs(sy - oy) <= 10,
+        onDrag: (wx, _wy, swx) => {
+          const nx = Math.round(startX + (wx - swx));
+          shape.position.x(nx);
+          return `Move X: ${nx} px  (Δ${nx - Math.round(startX)})`;
+        },
+      });
+
+      // Y-axis Move arrow (Green)
+      c2d.strokeStyle = "#4ade80";
+      c2d.lineWidth = 2.6;
+      c2d.beginPath();
+      c2d.moveTo(ox, oy);
+      c2d.lineTo(ox, oy - axisLen);
+      c2d.stroke();
+      c2d.fillStyle = "#4ade80";
+      c2d.beginPath();
+      c2d.moveTo(ox, oy - axisLen - 12);
+      c2d.lineTo(ox - 6.5, oy - axisLen + 2);
+      c2d.lineTo(ox + 6.5, oy - axisLen + 2);
+      c2d.closePath();
+      c2d.fill();
+      c2d.strokeStyle = "#0b1120";
+      c2d.lineWidth = 1.2;
+      c2d.stroke();
+
+      registerHandle({
+        id: "gizmo:y",
+        cursor: "ns-resize",
+        hitTest: (sx, sy) => sy <= oy - 12 && sy >= oy - axisLen - 16 && Math.abs(sx - ox) <= 10,
+        onDrag: (_wx, wy, _swx, swy) => {
+          const ny = Math.round(startY + (wy - swy));
+          shape.position.y(ny);
+          return `Move Y: ${ny} px  (Δ${ny - Math.round(startY)})`;
+        },
+      });
+
+      // Rotate Handle (Amber circle above bounding box; Shift snaps to 15°)
+      const rotY = by - 32;
+      c2d.strokeStyle = "rgba(251,191,36,0.85)";
+      c2d.lineWidth = 1.6;
+      c2d.beginPath();
+      c2d.moveTo(ox, by);
+      c2d.lineTo(ox, rotY);
+      c2d.stroke();
+      c2d.beginPath();
+      c2d.arc(ox, rotY, 7, 0, Math.PI * 2);
+      c2d.fillStyle = "#fbbf24";
+      c2d.fill();
+      c2d.strokeStyle = "#0b1120";
+      c2d.lineWidth = 1.5;
+      c2d.stroke();
+
+      registerHandle({
+        id: "gizmo:rot",
+        cursor: "grab",
+        hitTest: (sx, sy) => Math.hypot(sx - ox, sy - rotY) <= 11,
+        onDrag: (wx, wy, swx, swy, ev) => {
+          if (heldAxis === "x") {
+            let deg = startRx + (wy - swy) * 0.7;
+            deg = ev.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+            shape.rotation.x(deg);
+            return `Rotate X: ${deg}°${ev.shiftKey ? " (snap)" : ""}`;
           }
-          el.removeEventListener("pointermove", onMove);
-          el.removeEventListener("pointerup", onUp);
-          el.removeEventListener("pointercancel", onUp);
-          syncBezierHandles();
-        };
-        el.addEventListener("pointermove", onMove);
-        el.addEventListener("pointerup", onUp);
-        el.addEventListener("pointercancel", onUp);
+          if (heldAxis === "y") {
+            let deg = startRy + (wx - swx) * 0.7;
+            deg = ev.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+            shape.rotation.y(deg);
+            return `Rotate Y: ${deg}°${ev.shiftKey ? " (snap)" : ""}`;
+          }
+          let deg = (Math.atan2(wy - cy, wx - cx) * 180) / Math.PI - 90;
+          deg = ev.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+          shape.rotation.z(deg);
+          return `Rotate Z: ${deg}°${ev.shiftKey ? " (snap)" : ""}`;
+        },
       });
-    };
 
-    // Subtle tinted BBox frame
-    const bbox = document.createElementNS(svgNS, "rect");
-    bbox.setAttribute("x", String(bx));
-    bbox.setAttribute("y", String(by));
-    bbox.setAttribute("width", String(bw));
-    bbox.setAttribute("height", String(bh));
-    bbox.setAttribute("fill", "rgba(56,189,248,0.05)");
-    bbox.setAttribute("stroke", "rgba(56,189,248,0.8)");
-    bbox.setAttribute("stroke-width", "1.4");
-    bbox.setAttribute("stroke-dasharray", "6 3");
-    bbox.setAttribute("rx", "2");
-    bezierOverlay.appendChild(bbox);
+      // Free XY Center Handle (respects held X / Y / Z axis lock!)
+      drawRoundedRect(c2d, ox - 7, oy - 7, 14, 14, 3);
+      c2d.fillStyle = "rgba(56,189,248,0.88)";
+      c2d.fill();
+      c2d.strokeStyle = "#0b1120";
+      c2d.lineWidth = 1.5;
+      c2d.stroke();
 
-    const startX = cx;
-    const startY = cy;
-    const startSx = shape.scale.x();
-    const startSy = shape.scale.y();
-    const startDist = Math.max(12, Math.hypot(bw * 0.5, bh * 0.5));
-    const baseHalfW = Math.max(6, bw * 0.5);
-    const baseHalfH = Math.max(6, bh * 0.5);
-
-    // Subtle rotation guide ring
-    const rotRadius = Math.max(bw, bh) * 0.5 + 28;
-    const rotRing = document.createElementNS(svgNS, "circle");
-    rotRing.setAttribute("cx", String(ox));
-    rotRing.setAttribute("cy", String(oy));
-    rotRing.setAttribute("r", String(Math.min(rotRadius, 180)));
-    rotRing.setAttribute("fill", "none");
-    rotRing.setAttribute("stroke", "rgba(251,191,36,0.22)");
-    rotRing.setAttribute("stroke-width", "1");
-    rotRing.setAttribute("stroke-dasharray", "3 4");
-    rotRing.style.pointerEvents = "none";
-    bezierOverlay.appendChild(rotRing);
-
-    // X-axis Move arrow (Red) with wide invisible hit line
-    const axisLen = 62;
-    const xLine = document.createElementNS(svgNS, "line");
-    xLine.setAttribute("x1", String(ox));
-    xLine.setAttribute("y1", String(oy));
-    xLine.setAttribute("x2", String(ox + axisLen));
-    xLine.setAttribute("y2", String(oy));
-    xLine.setAttribute("stroke", "#f87171");
-    xLine.setAttribute("stroke-width", "2.6");
-    xLine.setAttribute("stroke-linecap", "round");
-    const xTip = document.createElementNS(svgNS, "polygon");
-    xTip.setAttribute(
-      "points",
-      `${ox + axisLen + 12},${oy} ${ox + axisLen - 2},${oy - 6.5} ${ox + axisLen - 2},${oy + 6.5}`,
-    );
-    xTip.setAttribute("fill", "#f87171");
-    xTip.classList.add("mc-bezier-handle");
-    xTip.style.cursor = "ew-resize";
-    startGizmoDrag(xTip, (wx, _wy, swx) => {
-      const nx = Math.round(startX + (wx - swx));
-      shape.position.x(nx);
-      setHud(`Move X: ${nx} px  (Δ${nx - Math.round(startX)})`);
-    });
-
-    // Y-axis Move arrow (Green)
-    const yLine = document.createElementNS(svgNS, "line");
-    yLine.setAttribute("x1", String(ox));
-    yLine.setAttribute("y1", String(oy));
-    yLine.setAttribute("x2", String(ox));
-    yLine.setAttribute("y2", String(oy - axisLen));
-    yLine.setAttribute("stroke", "#4ade80");
-    yLine.setAttribute("stroke-width", "2.6");
-    yLine.setAttribute("stroke-linecap", "round");
-    const yTip = document.createElementNS(svgNS, "polygon");
-    yTip.setAttribute(
-      "points",
-      `${ox},${oy - axisLen - 12} ${ox - 6.5},${oy - axisLen + 2} ${ox + 6.5},${oy - axisLen + 2}`,
-    );
-    yTip.setAttribute("fill", "#4ade80");
-    yTip.classList.add("mc-bezier-handle");
-    yTip.style.cursor = "ns-resize";
-    startGizmoDrag(yTip, (_wx, wy, _swx, swy) => {
-      const ny = Math.round(startY + (wy - swy));
-      shape.position.y(ny);
-      setHud(`Move Y: ${ny} px  (Δ${ny - Math.round(startY)})`);
-    });
-
-    // Free XY Center Handle (Cyan rounded square with inner dot)
-    const center = document.createElementNS(svgNS, "rect");
-    center.setAttribute("x", String(ox - 7));
-    center.setAttribute("y", String(oy - 7));
-    center.setAttribute("width", "14");
-    center.setAttribute("height", "14");
-    center.setAttribute("rx", "3");
-    center.setAttribute("fill", "rgba(56,189,248,0.85)");
-    center.setAttribute("stroke", "#0b1120");
-    center.setAttribute("stroke-width", "1.5");
-    center.classList.add("mc-bezier-handle");
-    center.style.cursor = "move";
-    startGizmoDrag(center, (wx, wy, swx, swy) => {
-      const nx = Math.round(startX + (wx - swx));
-      const ny = Math.round(startY + (wy - swy));
-      shape.position.x(nx);
-      shape.position.y(ny);
-      setHud(`Pos: ${nx}, ${ny} px`);
-    });
-
-    // Rotate Handle (Amber circle above bounding box; Shift snaps to 15°)
-    const rotY = by - 32;
-    const rotStem = document.createElementNS(svgNS, "line");
-    rotStem.setAttribute("x1", String(ox));
-    rotStem.setAttribute("y1", String(by));
-    rotStem.setAttribute("x2", String(ox));
-    rotStem.setAttribute("y2", String(rotY));
-    rotStem.setAttribute("stroke", "rgba(251,191,36,0.85)");
-    rotStem.setAttribute("stroke-width", "1.6");
-    const rotKnob = document.createElementNS(svgNS, "circle");
-    rotKnob.setAttribute("cx", String(ox));
-    rotKnob.setAttribute("cy", String(rotY));
-    rotKnob.setAttribute("r", "7");
-    rotKnob.setAttribute("fill", "#fbbf24");
-    rotKnob.setAttribute("stroke", "#0b1120");
-    rotKnob.setAttribute("stroke-width", "1.5");
-    rotKnob.classList.add("mc-bezier-handle");
-    rotKnob.style.cursor = "grab";
-    startGizmoDrag(rotKnob, (wx, wy, _swx, _swy, ev) => {
-      let deg = (Math.atan2(wy - cy, wx - cx) * 180) / Math.PI - 90;
-      if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
-      else deg = Math.round(deg);
-      shape.rotation.z(deg);
-      setHud(`Rotate Z: ${deg}°${ev.shiftKey ? " (snap)" : ""}`);
-    });
-
-    // 4 Corner Scale Handles (Shift locks uniform aspect ratio)
-    const cornerDefs: Array<{ x: number; y: number; cursor: string }> = [
-      { x: bx, y: by, cursor: "nwse-resize" },
-      { x: bx + bw, y: by, cursor: "nesw-resize" },
-      { x: bx + bw, y: by + bh, cursor: "nwse-resize" },
-      { x: bx, y: by + bh, cursor: "nesw-resize" },
-    ];
-    for (const c of cornerDefs) {
-      const sq = document.createElementNS(svgNS, "rect");
-      sq.setAttribute("x", String(c.x - 5.5));
-      sq.setAttribute("y", String(c.y - 5.5));
-      sq.setAttribute("width", "11");
-      sq.setAttribute("height", "11");
-      sq.setAttribute("rx", "2");
-      sq.setAttribute("fill", "#a78bfa");
-      sq.setAttribute("stroke", "#0b1120");
-      sq.setAttribute("stroke-width", "1.5");
-      sq.classList.add("mc-bezier-handle");
-      sq.style.cursor = c.cursor;
-      startGizmoDrag(sq, (wx, wy, _swx, _swy, ev) => {
-        if (ev.shiftKey) {
-          const curDist = Math.max(8, Math.hypot(wx - cx, wy - cy));
-          const factor = Math.max(0.1, curDist / startDist);
-          shape.scale.x(Number((startSx * factor).toFixed(2)));
-          shape.scale.y(Number((startSy * factor).toFixed(2)));
-          setHud(`Scale: ${(startSx * factor).toFixed(2)}× (uniform)`);
-        } else {
-          const fx = Math.max(0.1, Math.abs(wx - cx) / baseHalfW);
-          const fy = Math.max(0.1, Math.abs(wy - cy) / baseHalfH);
-          shape.scale.x(Number((startSx * fx).toFixed(2)));
-          shape.scale.y(Number((startSy * fy).toFixed(2)));
-          setHud(`Scale: ${(startSx * fx).toFixed(2)}×, ${(startSy * fy).toFixed(2)}×`);
-        }
+      registerHandle({
+        id: "gizmo:center",
+        cursor: "move",
+        hitTest: (sx, sy) => Math.abs(sx - ox) <= 11 && Math.abs(sy - oy) <= 11,
+        onDrag: (wx, wy, swx, swy) => {
+          const dx = wx - swx;
+          const dy = wy - swy;
+          if (heldAxis === "x") {
+            const nx = Math.round(startX + dx);
+            shape.position.x(nx);
+            return `Lock X: ${nx} px (Δ${Math.round(dx)})`;
+          }
+          if (heldAxis === "y") {
+            const ny = Math.round(startY + dy);
+            shape.position.y(ny);
+            return `Lock Y: ${ny} px (Δ${Math.round(dy)})`;
+          }
+          if (heldAxis === "z") {
+            const nz = Math.round(startZ + dx * 1.5);
+            shape.position.z(nz);
+            return `Lock Z: ${nz} px (Δ${Math.round(dx * 1.5)})`;
+          }
+          const nx = Math.round(startX + dx);
+          const ny = Math.round(startY + dy);
+          shape.position.x(nx);
+          shape.position.y(ny);
+          return `Pos: ${nx}, ${ny} px`;
+        },
       });
-      bezierOverlay.appendChild(sq);
-    }
 
-    // 4 Edge Midpoint Axis-Scale Bars
-    const edgeDefs: Array<{ x: number; y: number; axis: "x" | "y"; cursor: string }> = [
-      { x: bx + bw, y: oy, axis: "x", cursor: "ew-resize" },
-      { x: bx, y: oy, axis: "x", cursor: "ew-resize" },
-      { x: ox, y: by, axis: "y", cursor: "ns-resize" },
-      { x: ox, y: by + bh, axis: "y", cursor: "ns-resize" },
-    ];
-    for (const e of edgeDefs) {
-      const bar = document.createElementNS(svgNS, "rect");
-      const w = e.axis === "x" ? 6 : 16;
-      const h = e.axis === "x" ? 16 : 6;
-      bar.setAttribute("x", String(e.x - w * 0.5));
-      bar.setAttribute("y", String(e.y - h * 0.5));
-      bar.setAttribute("width", String(w));
-      bar.setAttribute("height", String(h));
-      bar.setAttribute("rx", "2");
-      bar.setAttribute("fill", e.axis === "x" ? "#f87171" : "#4ade80");
-      bar.setAttribute("stroke", "#0b1120");
-      bar.setAttribute("stroke-width", "1.2");
-      bar.classList.add("mc-bezier-handle");
-      bar.style.cursor = e.cursor;
-      startGizmoDrag(bar, (wx, wy) => {
-        if (e.axis === "x") {
-          const fx = Math.max(0.1, Math.abs(wx - cx) / baseHalfW);
-          shape.scale.x(Number((startSx * fx).toFixed(2)));
-          setHud(`Scale X: ${(startSx * fx).toFixed(2)}×`);
-        } else {
-          const fy = Math.max(0.1, Math.abs(wy - cy) / baseHalfH);
-          shape.scale.y(Number((startSy * fy).toFixed(2)));
-          setHud(`Scale Y: ${(startSy * fy).toFixed(2)}×`);
-        }
-      });
-      bezierOverlay.appendChild(bar);
-    }
-
-    bezierOverlay.append(xLine, yLine, rotStem, xTip, yTip, center, rotKnob, hudPill);
+      // Crisp live HUD pill drawn on Canvas 2
+      const hudText =
+        activeGizmoHud ??
+        `${shape.name || shape.constructor.name}  •  ${Math.round(pBox.width)} × ${Math.round(pBox.height)}`;
+      c2d.font = "700 12px 'JetBrains Mono', ui-monospace, monospace";
+      const tw = c2d.measureText(hudText).width;
+      const pw = tw + 16;
+      const ph = 22;
+      const px = ox - pw * 0.5;
+      const py = by + bh + 10;
+      drawRoundedRect(c2d, px, py, pw, ph, 6);
+      c2d.fillStyle = "rgba(11,17,32,0.88)";
+      c2d.fill();
+      c2d.strokeStyle = "rgba(56,189,248,0.45)";
+      c2d.lineWidth = 1;
+      c2d.stroke();
+      c2d.fillStyle = "#e0f2fe";
+      c2d.textAlign = "center";
+      c2d.textBaseline = "middle";
+      c2d.fillText(hudText, ox, py + ph * 0.5);
+    });
   };
 
   const hitTestShape = (wx: number, wy: number): Shape | null => {
-    for (let i = scene.shapes.length - 1; i >= 0; i--) {
-      const s = scene.shapes[i];
-      if (!s.visible || s instanceof GridFloor) continue;
-      const sx = s.position.x();
-      const sy = s.position.y();
-      const rec = s as unknown as Record<string, unknown>;
-      if (s instanceof BezierCurve) {
-        const xs = [s.p0[0], s.p1[0], s.p2[0], s.p3[0]];
-        const ys = [s.p0[1], s.p1[1], s.p2[1], s.p3[1]];
-        const minX = Math.min(...xs) + sx - 16;
-        const maxX = Math.max(...xs) + sx + 16;
-        const minY = Math.min(...ys) + sy - 16;
-        const maxY = Math.max(...ys) + sy + 16;
-        if (wx >= minX && wx <= maxX && wy >= minY && wy <= maxY) return s;
-        continue;
+    const svgX = ctx.width * 0.5 + wx;
+    const svgY = ctx.height * 0.5 - wy;
+    const vp = camera.getViewProjection(ctx.width, ctx.height);
+
+    // Collect all visible leaf shapes recursively (so Group children are clickable!)
+    const leaves: Shape[] = [];
+    const walk = (node: Shape) => {
+      if (!node.visible || node.opacity <= 0.001) return;
+      if (!(node instanceof Group) && !(node instanceof GridFloor)) {
+        leaves.push(node);
       }
-      const hw =
-        typeof rec.width === "number"
-          ? rec.width * 0.5
-          : typeof rec.radius === "number"
-            ? rec.radius
-            : typeof rec.size === "number"
-              ? rec.size * 0.5
-              : 60;
-      const hh =
-        typeof rec.height === "number"
-          ? rec.height * 0.5
-          : typeof rec.radius === "number"
-            ? rec.radius
-            : typeof rec.size === "number"
-              ? rec.size * 0.5
-              : 60;
-      if (Math.abs(wx - sx) <= hw + 10 && Math.abs(wy - sy) <= hh + 10) {
+      for (const child of node.children) walk(child);
+    };
+    for (const rootShape of scene.shapes) walk(rootShape);
+
+    for (let i = leaves.length - 1; i >= 0; i--) {
+      const s = leaves[i];
+      const box = BBox.fromProjectedShape(
+        s as unknown as Parameters<typeof BBox.fromProjectedShape>[0],
+        getShapeWorldMatrix(s),
+        vp,
+        ctx.width,
+        ctx.height,
+      ).expand(8);
+      if (svgX >= box.left && svgX <= box.right && svgY >= box.bottom && svgY <= box.top) {
         return s;
       }
     }
     return null;
   };
 
-  canvasEl.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || e.altKey) return;
-    const rect = canvasEl.getBoundingClientRect();
+  // All pointer interaction runs on Canvas 2 (`bitmaprenderer` overlay),
+  // leaving Canvas 1 (`webgl2`) strictly for rendering & clean exports.
+  let activeHandle: InteractionHandle | null = null;
+  let handleStartWx = 0;
+  let handleStartWy = 0;
+
+  const toOverlayCoords = (e: PointerEvent) => {
+    const rect = overlayEl.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
     const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
-    const wx = (nx - 0.5) * ctx.width;
-    const wy = (0.5 - ny) * ctx.height;
+    return {
+      sx: nx * ctx.width,
+      sy: ny * ctx.height,
+      wx: (nx - 0.5) * ctx.width,
+      wy: (0.5 - ny) * ctx.height,
+    };
+  };
 
+  overlayEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.altKey || isDraggingGizmo) return;
+    const { sx, sy, wx, wy } = toOverlayCoords(e);
+
+    // 1. Check active gizmo / Bezier handles registered on the bitmaprenderer canvas first
+    if (editMode && selectedShape) {
+      const handle = interactionCanvas.hitTestHandle(sx, sy);
+      if (handle) {
+        e.stopPropagation();
+        e.preventDefault();
+        activeHandle = handle;
+        isDraggingGizmo = true;
+        handleStartWx = wx;
+        handleStartWy = wy;
+        overlayEl.style.cursor = handle.cursor === "grab" ? "grabbing" : handle.cursor;
+        const onMove = (ev: PointerEvent) => {
+          if (!activeHandle) return;
+          const pt = toOverlayCoords(ev);
+          mouseWorldX = Math.round(pt.wx);
+          mouseWorldY = Math.round(pt.wy);
+          mouseInsideCanvas = true;
+          updateMouseBadge();
+          const msg = activeHandle.onDrag(pt.wx, pt.wy, handleStartWx, handleStartWy, ev);
+          activeGizmoHud = typeof msg === "string" ? msg : null;
+          for (const fn of valueUpdaters) fn();
+          renderCurrent();
+        };
+        const onUp = () => {
+          activeHandle = null;
+          activeGizmoHud = null;
+          isDraggingGizmo = false;
+          overlayEl.style.cursor = "";
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          syncBezierHandles();
+          if (activeTab === "generator" && drawerOpen) renderDrawer();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+        return;
+      }
+    }
+
+    // 2. Hit-test scene shapes (recursive across Groups via projected BBox)
     const hit = hitTestShape(wx, wy);
-    if (hit && hit !== selectedShape) {
+    if (!hit) {
+      if (selectedShape) {
+        selectedShape = null;
+        syncBezierHandles();
+        if (drawerOpen) renderDrawer();
+      }
+      return;
+    }
+
+    if (hit !== selectedShape) {
       selectedShape = hit;
       syncBezierHandles();
       if (drawerOpen) renderDrawer();
     }
-    if (!selectedShape) return;
 
-    dragOffsetX = selectedShape.position.x() - wx;
-    dragOffsetY = selectedShape.position.y() - wy;
+    // Only allow direct drag-to-move when Edit Mode is active
+    if (!editMode) return;
+    dragOffsetX = hit.position.x() - wx;
+    dragOffsetY = hit.position.y() - wy;
+    dragStartShapeZ = hit.position.z();
+    dragStartMouseX = wx;
     draggingShape = true;
-    canvasEl.setPointerCapture(e.pointerId);
-    canvasEl.style.cursor = "grabbing";
+    overlayEl.setPointerCapture(e.pointerId);
+    overlayEl.style.cursor = "grabbing";
   });
 
-  canvasEl.addEventListener("pointermove", (e) => {
-    const rect = canvasEl.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
-    const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
-    mouseWorldX = Math.round((nx - 0.5) * ctx.width);
-    mouseWorldY = Math.round((0.5 - ny) * ctx.height);
+  overlayEl.addEventListener("pointermove", (e) => {
+    const { sx, sy, wx, wy } = toOverlayCoords(e);
+    mouseWorldX = Math.round(wx);
+    mouseWorldY = Math.round(wy);
     mouseInsideCanvas = true;
-    mouseBadge.textContent = `X: ${mouseWorldX}  Y: ${mouseWorldY}`;
+    updateMouseBadge();
 
     if (draggingShape && selectedShape) {
-      selectedShape.position.x(Math.round(mouseWorldX + dragOffsetX));
-      selectedShape.position.y(Math.round(mouseWorldY + dragOffsetY));
+      if (heldAxis === "x") {
+        selectedShape.position.x(Math.round(mouseWorldX + dragOffsetX));
+      } else if (heldAxis === "y") {
+        selectedShape.position.y(Math.round(mouseWorldY + dragOffsetY));
+      } else if (heldAxis === "z") {
+        selectedShape.position.z(
+          Math.round(dragStartShapeZ + (mouseWorldX - dragStartMouseX) * 1.5),
+        );
+      } else {
+        selectedShape.position.x(Math.round(mouseWorldX + dragOffsetX));
+        selectedShape.position.y(Math.round(mouseWorldY + dragOffsetY));
+      }
       for (const fn of valueUpdaters) fn();
       renderCurrent();
-      syncBezierHandles();
       if (activeTab === "generator" && drawerOpen) renderDrawer();
+      return;
+    }
+
+    if (!isDraggingGizmo && editMode && selectedShape) {
+      const hovered = interactionCanvas.hitTestHandle(sx, sy);
+      overlayEl.style.cursor = hovered ? hovered.cursor : "";
+    } else if (!isDraggingGizmo) {
+      overlayEl.style.cursor = "";
     }
   });
 
-  canvasEl.addEventListener("pointerup", () => {
+  overlayEl.addEventListener("pointerup", () => {
     if (draggingShape) {
       draggingShape = false;
-      canvasEl.style.cursor = "";
+      overlayEl.style.cursor = "";
     }
   });
 
-  canvasEl.addEventListener("pointerleave", () => {
+  overlayEl.addEventListener("pointerleave", () => {
     mouseInsideCanvas = false;
-    mouseBadge.textContent = "X: —  Y: —";
+    updateMouseBadge();
+    if (!isDraggingGizmo && !draggingShape) {
+      overlayEl.style.cursor = "";
+    }
   });
 
   // Viewport guides only (NO floating HUD pill inside preview window)
@@ -2261,7 +2433,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
   };
   syncHudOverlay();
 
-  canvasWrap.append(canvasEl, hudOverlay);
+  canvasWrap.append(canvasEl, hudOverlay, interactionCanvas.canvas);
+  interactionCanvas.resize(initWidth, initHeight);
   canvasArea.appendChild(canvasWrap);
   stage.append(stageBar, canvasArea);
 
@@ -2668,8 +2841,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
     liveStatsBadge.textContent = summary;
     footerScene.textContent = `Scene: ${scenes[activeSceneIdx]?.name ?? "-"}`;
     footerStats.textContent = `${fps} fps · ${summary}`;
-    if (hudVisible && mouseInsideCanvas) {
-      mouseBadge.textContent = `X: ${mouseWorldX}  Y: ${mouseWorldY}`;
+    if (hudVisible) {
+      updateMouseBadge();
     }
     if (activeTab === "debug" && drawerOpen) {
       for (const fn of valueUpdaters) fn();
@@ -3767,7 +3940,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         if (target.parent) target.parent.remove(target);
         else scene.remove(target);
         console.log(`[studio] Removed ${target.constructor.name} "${target.name || "unnamed"}"`);
-        if (selectedShape === target) selectedShape = scene.shapes[0] ?? null;
+        if (selectedShape === target) selectedShape = null;
         renderCurrent();
         renderDrawer();
       };
@@ -3979,33 +4152,36 @@ export function createStudio(options: StudioOptions): StudioHandle {
       }
       drawerBody.appendChild(grid);
 
-      // Load external 3D model (.obj / .stl) straight from disk
+      // Load external 3D model (.obj / .stl / .glb / .gltf) straight from disk
       const modelBtn = document.createElement("button");
       modelBtn.className = "mc-btn";
       modelBtn.style.width = "100%";
       modelBtn.style.justifyContent = "center";
       modelBtn.style.marginTop = "4px";
-      modelBtn.title = "Import a Wavefront .OBJ or ASCII/Binary .STL 3D model into the scene";
-      modelBtn.textContent = "Import 3D Model (.obj / .stl)";
+      modelBtn.title = "Import a .OBJ, .STL, .GLB, or .GLTF 3D model into the scene";
+      modelBtn.textContent = "Import 3D Model (.obj / .stl / .glb)";
       modelBtn.onclick = () => {
         const picker = document.createElement("input");
         picker.type = "file";
-        picker.accept = ".obj,.stl";
+        picker.accept = ".obj,.stl,.glb,.gltf";
         picker.onchange = async () => {
           const file = picker.files?.[0];
           if (!file) return;
           try {
-            const baseName = file.name.replace(/\.(obj|stl)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+            const baseName = file.name.replace(/\.(obj|stl|glb|gltf)$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_");
             const lower = file.name.toLowerCase();
-            const mesh = lower.endsWith(".stl")
-              ? Mesh3D.fromSTL(await file.arrayBuffer(), { name: baseName, size: 220, fill: "#cbd5e1" })
-              : Mesh3D.fromOBJ(await file.text(), { name: baseName, size: 220, fill: "#cbd5e1" });
-            scene.add(mesh);
-            selectedShape = mesh;
+            let loaded: Shape;
+            if (lower.endsWith(".glb")) {
+              loaded = await parseGLB(await file.arrayBuffer(), { name: baseName, size: 220 });
+            } else if (lower.endsWith(".stl")) {
+              loaded = Mesh3D.fromSTL(await file.arrayBuffer(), { name: baseName, size: 220, fill: "#cbd5e1" });
+            } else {
+              loaded = Mesh3D.fromOBJ(await file.text(), { name: baseName, size: 220, fill: "#cbd5e1" });
+            }
+            scene.add(loaded);
+            selectedShape = loaded;
             setEditMode(true);
-            console.log(
-              `[studio] Loaded ${file.name} (${mesh.geometry.vertexCount} verts, ${mesh.geometry.triangleCount} tris)`,
-            );
+            console.log(`[studio] Loaded ${file.name}`);
             renderCurrent();
             syncBezierHandles();
             renderDrawer();
@@ -4313,6 +4489,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
             ["Toggle Edit Mode", "E"],
             ["Exit Edit Mode", "Esc"],
             ["Select / Move Shape", "Left-click / Drag"],
+            ["Lock Axis (Move/Rot/Scale)", "Hold X / Y / Z"],
             ["Delete Selected Shape", "Delete / Backspace"],
             ["Drag Bezier Handles", "Edit Mode"],
             ["Zoom Viewport", "Wheel"],
@@ -4811,6 +4988,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       [
         ["", "Inherit"],
         ["solid", "Solid"],
+        ["solid-wire", "Solid + Wire"],
         ["wireframe", "Wireframe"],
         ["vertex", "Vertex"],
         ["normals", "Normals"],
@@ -4825,6 +5003,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     objViewSel.onchange = () => {
       s.viewMode = (objViewSel.value || null) as
         | "solid"
+        | "solid-wire"
         | "wireframe"
         | "vertex"
         | "normals"
@@ -4872,7 +5051,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       if (s.parent) s.parent.remove(s);
       else scene.remove(s);
       console.log(`[studio] Removed ${s.constructor.name} "${s.name || "unnamed"}"`);
-      selectedShape = scene.shapes[0] ?? null;
+      selectedShape = null;
       renderCurrent();
       renderDrawer();
     };
@@ -4988,11 +5167,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
     activeThread = new Thread(target.definition.run(view));
     activeThread.step(0);
 
-    // Keep the previously selected shape selected across loops/seeks without resetting UI
-    selectedShape =
-      (prevSelectedName ? scene.shapes.find((s) => s.name === prevSelectedName) : undefined) ??
-      scene.shapes[0] ??
-      null;
+    // Keep the previously selected shape selected across loops/seeks; otherwise stay unselected
+    selectedShape = prevSelectedName
+      ? (scene.shapes.find((s) => s.name === prevSelectedName) ?? null)
+      : null;
     stageSceneBadge.textContent = target.name;
     syncBezierHandles();
     if (rebuildUI && drawerOpen) renderDrawer();
@@ -5224,6 +5402,19 @@ export function createStudio(options: StudioOptions): StudioHandle {
   const onKeyDown = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    const lower = e.key.toLowerCase();
+    if (editMode && (lower === "x" || lower === "y" || lower === "z")) {
+      if (heldAxis !== lower) {
+        heldAxis = lower;
+        editModeBadge.textContent = `EDIT · ${lower.toUpperCase()}`;
+        editModeBadge.style.borderColor =
+          lower === "x" ? "#f87171" : lower === "y" ? "#4ade80" : "#60a5fa";
+        editModeBadge.style.color = editModeBadge.style.borderColor;
+        updateMouseBadge();
+        syncBezierHandles();
+      }
+      return;
+    }
     if (e.code === "Escape") {
       if (editMode) {
         e.preventDefault();
@@ -5283,7 +5474,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         if (victim.parent) victim.parent.remove(victim);
         else scene.remove(victim);
         console.log(`[studio] Deleted ${victim.constructor.name} "${victim.name || "unnamed"}"`);
-        selectedShape = scene.shapes[0] ?? null;
+        selectedShape = null;
         renderCurrent();
         syncBezierHandles();
         renderDrawer();
@@ -5293,7 +5484,30 @@ export function createStudio(options: StudioOptions): StudioHandle {
       railButtons.shortcuts.click();
     }
   };
+  const onKeyUp = (e: KeyboardEvent) => {
+    const lower = e.key.toLowerCase();
+    if (heldAxis && lower === heldAxis) {
+      heldAxis = null;
+      editModeBadge.textContent = "EDIT · Esc to exit";
+      editModeBadge.style.borderColor = "";
+      editModeBadge.style.color = "";
+      updateMouseBadge();
+      syncBezierHandles();
+    }
+  };
+  const onBlur = () => {
+    if (heldAxis) {
+      heldAxis = null;
+      editModeBadge.textContent = "EDIT · Esc to exit";
+      editModeBadge.style.borderColor = "";
+      editModeBadge.style.color = "";
+      updateMouseBadge();
+      syncBezierHandles();
+    }
+  };
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onBlur);
   const onBeforeUnload = (e: BeforeUnloadEvent) => {
     if (!isRenderingVideo) return;
     e.preventDefault();
@@ -5381,7 +5595,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
     destroy() {
       if (rafId !== null) cancelAnimationFrame(rafId);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("beforeunload", onBeforeUnload);
+      interactionCanvas.dispose();
       renderer.dispose();
       root.remove();
     },

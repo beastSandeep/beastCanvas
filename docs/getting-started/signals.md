@@ -44,5 +44,8 @@ Pass a function `() => ...` directly into shape constructors so values update au
 const circle = new Circle({
   radius: () => radius() * 52,
   fill: () => Color.lerp("#e13238", "#33a6ff", (area() - 28) / 22),
+  opacity: () => (radius() > 1 ? 1 : 0),
 });
 ```
+
+`SignalProp<T>` is supported on `x`, `y`, `z`, `opacity`, `visible`, `fill`, `stroke`, `Rect.width`/`height`/`radius`, `Circle.radius`, `Line.from`/`to`/`start`/`end`, `Txt.text`, `Latex.tex`, and `Img`/`Svg`/`Video` props. `Renderer` calls `shape.syncReactiveProps()` **before** visibility culling so hidden shapes stay reactive and can reappear cleanly.

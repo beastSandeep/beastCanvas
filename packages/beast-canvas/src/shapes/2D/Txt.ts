@@ -70,6 +70,12 @@ export interface TxtOptions extends ShapeOptions {
   fillOpacity?: SignalProp<number>;
   /** Progressive stroke reveal (`0..1`, defaults to `1`). Draws text outline left-to-right. */
   strokeProgress?: SignalProp<number>;
+  /**
+   * Staggered per-letter Manim `Write()` progress (`0..1`, defaults to `1`).
+   * Each letter draws its stroke (0%→70%), then fades the stroke out while bringing
+   * the fill in (70%→100%) with a slight left-to-right start offset.
+   */
+  writeProgress?: SignalProp<number>;
 }
 
 interface TxtSharedGPU {
@@ -135,6 +141,7 @@ export class Txt extends Shape {
   anchorY: number;
   private _fillOpacity: SignalProp<number>;
   private _strokeProgress: SignalProp<number>;
+  private _writeProgress: SignalProp<number>;
 
   private canvas2d: HTMLCanvasElement | null = null;
   private tex: WebGLTexture | null = null;
@@ -157,6 +164,7 @@ export class Txt extends Shape {
     this.anchorY = options.anchorY ?? 0;
     this._fillOpacity = options.fillOpacity ?? 1;
     this._strokeProgress = options.strokeProgress ?? 1;
+    this._writeProgress = options.writeProgress ?? 1;
 
     if (options.fontUrl) {
       Txt.loadFont(this.fontFamily, options.fontUrl).catch(() => {
@@ -247,6 +255,14 @@ export class Txt extends Shape {
     this._strokeProgress = value;
   }
 
+  get writeProgress(): number {
+    return typeof this._writeProgress === "function" ? this._writeProgress() : this._writeProgress;
+  }
+
+  set writeProgress(value: SignalProp<number>) {
+    this._writeProgress = value;
+  }
+
   protected override getHalfSize(): [number, number] {
     return [this.logicalW * 0.5, this.logicalH * 0.5];
   }
@@ -295,7 +311,8 @@ export class Txt extends Shape {
     const cssStroke = this.lineWidth > 0 ? colorToCSS(this.stroke) : "";
     const fillOp = Math.max(0, Math.min(1, this.fillOpacity));
     const strokeProg = Math.max(0, Math.min(1, this.strokeProgress));
-    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${cssFill}|${cssStroke}|${this.lineWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}`;
+    const writeProg = Math.max(0, Math.min(1, this.writeProgress));
+    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${cssFill}|${cssStroke}|${this.lineWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -338,6 +355,70 @@ export class Txt extends Shape {
     const startY = pad + lineStep * 0.5;
     lines.forEach((line, i) => {
       const y = startY + i * lineStep;
+
+      // Per-letter staggered Manim Write(): each glyph draws stroke (0->70%),
+      // then removes stroke and fades fill in (70->100%) independently!
+      if (writeProg < 0.999) {
+        const chars = Array.from(line);
+        const totalChars = chars.length;
+        const lineW = c2d.measureText(line).width;
+        const leftStart =
+          this.textAlign === "left" || this.textAlign === "start"
+            ? anchorXPos
+            : this.textAlign === "right" || this.textAlign === "end"
+              ? anchorXPos - lineW
+              : anchorXPos - lineW * 0.5;
+
+        const lagSpan = totalChars <= 1 ? 0 : 0.55;
+        const charSpan = 1 - lagSpan;
+        const perimeter = this.fontSize * 6.5;
+        const activeStrokeColor = cssStroke || cssFill;
+        const activeStrokeWidth = this.lineWidth > 0 ? this.lineWidth : Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+
+        c2d.save();
+        c2d.textAlign = "left";
+        let prefix = "";
+        for (let ci = 0; ci < totalChars; ci++) {
+          const ch = chars[ci];
+          const gx = leftStart + c2d.measureText(prefix).width;
+          prefix += ch;
+          if (!ch.trim()) continue;
+
+          const cStart = totalChars <= 1 ? 0 : (ci / (totalChars - 1)) * lagSpan;
+          const p = Math.max(0, Math.min(1, (writeProg - cStart) / charSpan));
+          if (p <= 0.001) continue;
+
+          // At 70% stroke completion, begin fading stroke out & fading fill in
+          const strokeP = Math.min(1, p / 0.7);
+          const fillP = p <= 0.7 ? 0 : (p - 0.7) / 0.3;
+          const strokeAlpha = 1 - fillP;
+
+          if (strokeAlpha > 0.005) {
+            c2d.save();
+            c2d.globalAlpha = strokeAlpha;
+            c2d.lineWidth = activeStrokeWidth * 2;
+            c2d.lineJoin = "round";
+            c2d.lineCap = "round";
+            c2d.strokeStyle = activeStrokeColor;
+            if (strokeP < 0.999) {
+              c2d.setLineDash([perimeter * strokeP, perimeter]);
+              c2d.lineDashOffset = 0;
+            }
+            c2d.strokeText(ch, gx, y);
+            c2d.restore();
+          }
+          if (fillP > 0.005) {
+            c2d.save();
+            c2d.globalAlpha = fillP;
+            c2d.fillStyle = cssFill;
+            c2d.fillText(ch, gx, y);
+            c2d.restore();
+          }
+        }
+        c2d.restore();
+        return;
+      }
+
       if (this.lineWidth > 0 && strokeProg > 0.001) {
         c2d.save();
         c2d.globalAlpha = 1;

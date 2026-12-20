@@ -15,10 +15,10 @@ export interface LineOptions extends ShapeOptions {
   to?: SignalProp<Vec2>;
   /** Optional multi-point polyline (`[[-360, 60], [200, 60], [240, -60]]`). */
   points?: Vec2[];
-  /** Normalized start trim along path in `[0..1]` (defaults to `0`). */
-  start?: number;
-  /** Normalized end progress along path in `[0..1]` (defaults to `1`). */
-  end?: number;
+  /** Normalized start trim along path in `[0..1]` or reactive getter `() => ...` (defaults to `0`). */
+  start?: SignalProp<number>;
+  /** Normalized end progress along path in `[0..1]` or reactive getter `() => ...` (defaults to `1`). */
+  end?: SignalProp<number>;
   /** Dash pattern `[dashLength, gapLength]` (e.g. `[20, 20]`). */
   lineDash?: [number, number];
   /** Draw an arrowhead at the start of the line. */
@@ -173,8 +173,8 @@ export class Line extends Shape {
   private _from: SignalProp<Vec2>;
   private _to: SignalProp<Vec2>;
   points: Vec2[] | null;
-  start: number;
-  end: number;
+  private _start: SignalProp<number>;
+  private _end: SignalProp<number>;
   lineDash: [number, number] | null;
   startArrow: boolean;
   endArrow: boolean;
@@ -192,8 +192,8 @@ export class Line extends Shape {
     this._from = options.from ?? [-50, 0];
     this._to = options.to ?? [50, 0];
     this.points = options.points ? options.points.map((p) => [p[0], p[1]]) : null;
-    this.start = options.start ?? 0;
-    this.end = options.end ?? 1;
+    this._start = options.start ?? 0;
+    this._end = options.end ?? 1;
     this.lineDash = options.lineDash ?? null;
     this.startArrow = options.startArrow ?? false;
     this.endArrow = options.endArrow ?? false;
@@ -230,6 +230,22 @@ export class Line extends Shape {
       elapsed += yield;
     }
     this.start = target;
+  }
+
+  get start(): number {
+    return typeof this._start === "function" ? this._start() : this._start;
+  }
+
+  set start(value: SignalProp<number>) {
+    this._start = value;
+  }
+
+  get end(): number {
+    return typeof this._end === "function" ? this._end() : this._end;
+  }
+
+  set end(value: SignalProp<number>) {
+    this._end = value;
   }
 
   get from(): Vec2 {

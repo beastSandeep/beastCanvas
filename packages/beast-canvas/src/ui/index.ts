@@ -1,3 +1,5 @@
+export { AudioTrack } from "./AudioTrack";
+export { encodeGIF, exportGIFBlob, type GIFEncodeFrame, type GIFExportOptions } from "./GIFExporter";
 export {
   createStudio,
   type StudioHandle,

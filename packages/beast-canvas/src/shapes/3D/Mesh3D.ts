@@ -503,6 +503,15 @@ export class Mesh3D extends Shape {
     } else if (mode === "vertex") {
       gpu.vao.bind();
       gl.drawArrays(gl.POINTS, 0, this.geometry.vertexCount);
+    } else if (mode === "solid-wire") {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      gpu.vao.bind();
+      gl.drawElements(gl.TRIANGLES, this.geometry.indices.length, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gpu.program.setUniform("uViewMode", 1);
+      gpu.wireVao.bind();
+      gl.drawElements(gl.LINES, this.geometry.wireIndices.length, gl.UNSIGNED_INT, 0);
     } else {
       gpu.vao.bind();
       gl.drawElements(gl.TRIANGLES, this.geometry.indices.length, gl.UNSIGNED_INT, 0);

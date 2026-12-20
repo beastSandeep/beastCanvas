@@ -9,6 +9,9 @@
   ],
   "scripts": {
     "dev": "npm run dev -w playground",
+    "docs": "vite docs-site",
+    "build:docs": "vite build docs-site",
+    "preview:docs": "vite preview docs-site",
     "build": "npm run build -w beast-canvas",
     "typecheck": "tsc -p packages/beast-canvas/tsconfig.json && tsc -p playground/tsconfig.json",
     "clean": "rm -rf packages/beast-canvas/dist",

@@ -14,22 +14,43 @@ import { Node, NodeOptions } from "./Node";
 export type BlendMode = "normal" | "add" | "multiply" | "screen" | "subtract";
 
 export interface ShapeOptions extends NodeOptions {
-  /** Composite blend mode (defaults to `"normal"`). */
+  /**
+   * Composite blend mode used when drawing this shape.
+   * @default "normal"
+   */
   blendMode?: BlendMode;
-  /** Optional mask shape whose alpha clips this shape. */
+  /** Optional mask shape whose alpha clips this shape via WebGL2 FBO masking. */
   mask?: Shape | null;
-  /** Invert the mask alpha (cut a hole out of this shape). Defaults to `false`. */
+  /** When `true`, cuts a hole using the mask shape instead of clipping inside it. @default false */
   invertMask?: boolean;
-  /** Optional custom GLSL fragment shader (or `{ fragment, uniforms }`) applied to this shape. */
+  /**
+   * Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * @example shaders: { fragment: myShader, uniforms: { myFloat: 0.5 } }
+   */
   shaders?: ShaderInput;
-  /** Optional per-object 3D view mode override (`"solid" | "wireframe" | "vertex" | "normals"`). */
+  /**
+   * Per-object 3D view mode override (`null` inherits global `renderer.viewMode`).
+   * - `"solid"` — Blinn-Phong lit shading
+   * - `"solid-wire"` — shaded solid + crisp wireframe overlay
+   * - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`)
+   * - `"vertex"` — vertex point cloud
+   * - `"normals"` — RGB surface normal debug view
+   */
   viewMode?: ViewMode | null;
-  /** Optional 3D `Material` with PBR/Phong texture maps (albedo, normal, roughness, metalness, AO, emissive, specular, alpha). */
+  /**
+   * Optional 3D `Material` holding PBR/Phong texture maps
+   * (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * @example material: Material.metallic("#cbd5e1", 0.2)
+   */
   material?: Material | null;
-  /** Solid color or gradient (or reactive getter `() => ...`). */
+  /**
+   * Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`,
+   * or reactive getter `() => Color.lerp(...)`.
+   */
   fill?: SignalProp<FillInput>;
-  /** Border / line color (or reactive getter `() => ...`). */
+  /** Border / outline color or reactive getter `() => ...`. */
   stroke?: SignalProp<SolidColorInput>;
+  /** Outline stroke width in pixels. @default 0 */
   lineWidth?: number;
 }
 
@@ -140,7 +161,48 @@ export abstract class Shape extends Node {
     return { x: this.position.x() + hw * Math.abs(this.scale.x()), y: this.position.y() };
   }
 
-  /** Smoothly tweens uniform scale `(scale.x, scale.y)` to `target`. */
+  /** Smoothly tweens position `(x, y, z)` to the given coordinates. */
+  *moveTo(
+    x: number,
+    y: number,
+    z = this.position.z(),
+    duration = 0.5,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const sx = this.position.x();
+    const sy = this.position.y();
+    const sz = this.position.z();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
+      elapsed += yield;
+    }
+    this.position.set(x, y, z);
+  }
+
+  /** Smoothly tweens rotation in degrees (a single number targets Z; a tuple targets `[x, y, z]`). */
+  *rotateTo(
+    target: number | [number, number, number],
+    duration = 0.5,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const rx0 = this.rotation.x();
+    const ry0 = this.rotation.y();
+    const rz0 = this.rotation.z();
+    const rx1 = Array.isArray(target) ? target[0] : rx0;
+    const ry1 = Array.isArray(target) ? target[1] : ry0;
+    const rz1 = Array.isArray(target) ? target[2] : target;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.rotation.set(lerp(rx0, rx1, p), lerp(ry0, ry1, p), lerp(rz0, rz1, p));
+      elapsed += yield;
+    }
+    this.rotation.set(rx1, ry1, rz1);
+  }
+
+  /** Smoothly tweens uniform scale `(scale.x, scale.y, scale.z)` to `target`. */
   *scaleTo(
     target: number,
     duration = 0.5,
@@ -148,15 +210,30 @@ export abstract class Shape extends Node {
   ): ThreadGenerator {
     const sx = this.scale.x();
     const sy = this.scale.y();
+    const sz = this.scale.z();
     let elapsed = 0;
     while (elapsed < duration) {
       const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.scale.x(lerp(sx, target, p));
-      this.scale.y(lerp(sy, target, p));
+      this.scale.set(lerp(sx, target, p), lerp(sy, target, p), lerp(sz, target, p));
       elapsed += yield;
     }
-    this.scale.x(target);
-    this.scale.y(target);
+    this.scale.set(target, target, target);
+  }
+
+  /** Smoothly tweens solid `stroke` color to `target` using `Color.lerp()`. */
+  *strokeTo(
+    target: SolidColorInput,
+    duration = 0.6,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const from = this.stroke;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.stroke = Color.lerp(from, target, p);
+      elapsed += yield;
+    }
+    this.stroke = target;
   }
 
   /** Smoothly tweens solid `fill` color to `target` using `Color.lerp()`. */

@@ -198,7 +198,7 @@ export default makeScene("3d-lighting-studio", function* (scene) {
     name: "bbox-readout",
     text: () => {
       const b = BBox.fromShape(cube);
-      return `Cube BBox: ${Math.round(b.width)} × ${Math.round(b.height)}  •  Light angle: ${Math.round((angle() * 180) / Math.PI)}°`;
+      return `Cube BBox: ${Math.round(b.width)} x ${Math.round(b.height)}  •  Light angle: ${Math.round((angle() * 180) / Math.PI)}°`;
     },
     y: -320,
     fontSize: 20,

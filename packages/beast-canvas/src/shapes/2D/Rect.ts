@@ -1,3 +1,4 @@
+import { SignalProp } from "../../animation/signal";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -6,12 +7,12 @@ import { VertexArray } from "../../core/VertexArray";
 import { Shape, ShapeOptions } from "../Shape";
 
 export interface RectOptions extends ShapeOptions {
-  /** Rectangle width in world/CSS units (defaults to `100`). */
-  width?: number;
-  /** Rectangle height in world/CSS units (defaults to `100`). */
-  height?: number;
-  /** Corner radius in world/CSS units (`0` = sharp corners, defaults to `0`). */
-  radius?: number;
+  /** Rectangle width in world/CSS units or reactive getter `() => ...` (defaults to `100`). */
+  width?: SignalProp<number>;
+  /** Rectangle height in world/CSS units or reactive getter `() => ...` (defaults to `100`). */
+  height?: SignalProp<number>;
+  /** Corner radius in world/CSS units or reactive getter `() => ...` (`0` = sharp corners, defaults to `0`). */
+  radius?: SignalProp<number>;
 }
 
 // ============================================================================
@@ -152,16 +153,40 @@ function getRectGPU(ctx: GLContext): RectGPU {
  * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
  */
 export class Rect extends Shape {
-  width: number;
-  height: number;
-  radius: number;
+  private _width: SignalProp<number>;
+  private _height: SignalProp<number>;
+  private _radius: SignalProp<number>;
   private mvp = new Matrix4();
 
   constructor(options: RectOptions = {}) {
     super(options);
-    this.width = options.width ?? 100;
-    this.height = options.height ?? 100;
-    this.radius = options.radius ?? 0;
+    this._width = options.width ?? 100;
+    this._height = options.height ?? 100;
+    this._radius = options.radius ?? 0;
+  }
+
+  get width(): number {
+    return typeof this._width === "function" ? this._width() : this._width;
+  }
+
+  set width(value: SignalProp<number>) {
+    this._width = value;
+  }
+
+  get height(): number {
+    return typeof this._height === "function" ? this._height() : this._height;
+  }
+
+  set height(value: SignalProp<number>) {
+    this._height = value;
+  }
+
+  get radius(): number {
+    return typeof this._radius === "function" ? this._radius() : this._radius;
+  }
+
+  set radius(value: SignalProp<number>) {
+    this._radius = value;
   }
 
   protected override getHalfSize(): [number, number] {

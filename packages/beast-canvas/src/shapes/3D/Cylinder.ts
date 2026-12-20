@@ -5,7 +5,6 @@ import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
 import { VertexArray } from "../../core/VertexArray";
 import {
-  buildWireframeIndices,
   getLightUniforms,
   LIGHTING_GLSL,
   resolveViewMode,
@@ -191,7 +190,15 @@ function getCylinderGPU(
   }
 
   const triArr = new Uint16Array(tris);
-  const wireArr = buildWireframeIndices(triArr);
+  // Clean quad-only wireframe (vertical ribs + top/bottom rings, no diagonal slashes)
+  const wireList: number[] = [];
+  for (let i = 0; i < seg; i++) {
+    const a = i * 2;
+    wireList.push(a, a + 1); // vertical rib
+    wireList.push(a, a + 2); // top ring edge
+    wireList.push(a + 1, a + 3); // bottom ring edge
+  }
+  const wireArr = new Uint16Array(wireList);
   const vbo = ctx.buffer("vertex", new Float32Array(verts), "static");
   const ibo = ctx.buffer("index", triArr, "static");
   const wireIbo = ctx.buffer("index", wireArr, "static");
@@ -289,6 +296,15 @@ export class Cylinder extends Shape {
     } else if (mode === "vertex") {
       gpu.vao.bind();
       gl.drawArrays(gl.POINTS, 0, gpu.vertCount);
+    } else if (mode === "solid-wire") {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      gpu.vao.bind();
+      gl.drawElements(gl.TRIANGLES, gpu.triCount, gl.UNSIGNED_SHORT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gpu.program.setUniform("uViewMode", 1);
+      gpu.wireVao.bind();
+      gl.drawElements(gl.LINES, gpu.wireCount, gl.UNSIGNED_SHORT, 0);
     } else {
       gpu.vao.bind();
       gl.drawElements(gl.TRIANGLES, gpu.triCount, gl.UNSIGNED_SHORT, 0);

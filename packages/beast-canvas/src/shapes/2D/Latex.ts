@@ -1,3 +1,12 @@
+import "./latex-env";
+import { mathjax } from "mathjax-full/js/mathjax.js";
+import { TeX } from "mathjax-full/js/input/tex.js";
+import { SVG } from "mathjax-full/js/output/svg.js";
+import { liteAdaptor, LiteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor.js";
+import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
+import { AllPackages } from "mathjax-full/js/input/tex/AllPackages.js";
+import type { LiteElement, LiteNode } from "mathjax-full/js/adaptors/lite/Element.js";
+import type { MathDocument } from "mathjax-full/js/core/MathDocument.js";
 import { clamp01 } from "../../animation/easing";
 import { SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
@@ -38,12 +47,14 @@ void main() {
 export interface LatexOptions extends ShapeOptions {
   /** LaTeX expression string or reactive getter (`() => ...`). */
   tex?: SignalProp<string>;
-  /** Font size in pixels (defaults to `48`). */
+  /** Font size in pixels (`1em = 1000` MathJax SVG units). @default 48 */
   fontSize?: number;
-  /** Solid math color or reactive getter (defaults to `"#cdd6f4"`). */
+  /** Solid math color or reactive getter. @default "#cdd6f4" */
   fill?: SignalProp<SolidColorInput>;
-  /** Padding around rendered math (defaults to `16`). */
+  /** Padding around rendered math in pixels. @default 16 */
   padding?: number;
+  /** Render in TeX display mode (`true`) or inline mode (`false`). @default true */
+  display?: boolean;
 }
 
 interface LatexGPU {
@@ -77,405 +88,154 @@ function getLatexGPU(ctx: GLContext): LatexGPU {
   return cached;
 }
 
-const LATEX_SYMBOLS: Record<string, string> = {
-  // Ellipses & dots
-  cdots: "⋯", ldots: "…", dots: "…", vdots: "⋮", ddots: "⋱",
-  // Arithmetic & relations
-  times: "×", cdot: "·", div: "÷", pm: "±", mp: "∓",
-  neq: "≠", ne: "≠", leq: "≤", le: "≤", geq: "≥", ge: "≥",
-  approx: "≈", equiv: "≡", sim: "∼", propto: "∝",
-  // Calculus & big ops
-  infty: "∞", partial: "∂", nabla: "∇",
-  sum: "∑", prod: "∏", int: "∫", iint: "∬", oint: "∮",
-  // Logic & sets
-  forall: "∀", exists: "∃", in: "∈", notin: "∉",
-  subset: "⊂", subseteq: "⊆", supset: "⊃", cup: "∪", cap: "∩",
-  emptyset: "∅", varnothing: "∅", land: "∧", lor: "∨", neg: "¬",
-  // Arrows
-  to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔",
-  Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", implies: "⇒",
-  // Lowercase Greek
-  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε",
-  zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ",
-  mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ",
-  tau: "τ", upsilon: "υ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
-  // Uppercase Greek
-  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ",
-  Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
-  // Standard functions (upright text)
-  sin: "sin", cos: "cos", tan: "tan", cot: "cot", sec: "sec", csc: "csc",
-  log: "log", ln: "ln", exp: "exp", lim: "lim", max: "max", min: "min",
-  // Spacing & misc
-  quad: "  ", qquad: "    ", left: "", right: "",
-  langle: "⟨", rangle: "⟩", degree: "°", angle: "∠", perp: "⊥",
-};
+// --- Lazy synchronous MathJax TeX -> SVG singleton ---
 
-// --- Mini recursive LaTeX AST & box layout engine ---
-
-type MathNode =
-  | { kind: "text"; value: string }
-  | { kind: "row"; children: MathNode[] }
-  | { kind: "frac"; num: MathNode; den: MathNode }
-  | { kind: "sqrt"; body: MathNode }
-  | { kind: "sup"; base: MathNode; exp: MathNode }
-  | { kind: "sub"; base: MathNode; sub: MathNode }
-  | { kind: "subsup"; base: MathNode; sub: MathNode; exp: MathNode };
-
-const STACKED_LIMIT_OPS = new Set(["∑", "∏", "lim"]);
-const TALL_OPS = new Set(["∑", "∏", "∫", "∬", "∮"]);
-
-function isStackedLimitOp(node: MathNode): boolean {
-  return node.kind === "text" && STACKED_LIMIT_OPS.has(node.value);
+interface MathJaxEngine {
+  adaptor: LiteAdaptor;
+  doc: MathDocument<LiteElement, string, string>;
 }
 
-function isTallOp(node: MathNode): boolean {
-  return node.kind === "text" && TALL_OPS.has(node.value);
+let mathJaxEngine: MathJaxEngine | null = null;
+
+function getMathJax(): MathJaxEngine {
+  if (mathJaxEngine) return mathJaxEngine;
+  const adaptor = liteAdaptor();
+  RegisterHTMLHandler(adaptor);
+  const doc = mathjax.document("", {
+    InputJax: new TeX({ packages: AllPackages }),
+    // `fontCache: "none"` outputs pure self-contained `<path>` / `<rect>` geometry
+    OutputJax: new SVG({ fontCache: "none" }),
+  }) as unknown as MathDocument<LiteElement, string, string>;
+  mathJaxEngine = { adaptor, doc };
+  return mathJaxEngine;
 }
 
-interface BoxMetrics {
-  width: number;
-  ascent: number;
-  descent: number;
+// --- Direct SVG LiteElement -> Canvas2D Path2D rasterizer (100% synchronous, zero foreignObject) ---
+
+interface PaintState {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
 }
 
-class TexParser {
-  private i = 0;
-  constructor(private src: string) {}
-
-  parse(): MathNode {
-    const nodes = this.parseSequence(false);
-    return nodes.length === 1 ? nodes[0] : { kind: "row", children: nodes };
-  }
-
-  private parseSequence(stopAtBrace: boolean): MathNode[] {
-    const out: MathNode[] = [];
-    while (this.i < this.src.length) {
-      const ch = this.src[this.i];
-      if (stopAtBrace && ch === "}") {
-        this.i++;
-        break;
-      }
-      if (ch === "^" || ch === "_") {
-        this.i++;
-        const script = this.parseAtom();
-        const prev = out.pop() ?? { kind: "text", value: "" };
-        if (ch === "^" && prev.kind === "sub") {
-          out.push({ kind: "subsup", base: prev.base, sub: prev.sub, exp: script });
-        } else if (ch === "_" && prev.kind === "sup") {
-          out.push({ kind: "subsup", base: prev.base, sub: script, exp: prev.exp });
-        } else {
-          out.push(
-            ch === "^"
-              ? { kind: "sup", base: prev, exp: script }
-              : { kind: "sub", base: prev, sub: script },
-          );
-        }
-        continue;
-      }
-      out.push(this.parseAtom());
-    }
-    return out;
-  }
-
-  private parseAtom(): MathNode {
-    while (this.i < this.src.length && this.src[this.i] === " ") {
-      this.i++;
-      return { kind: "text", value: " " };
-    }
-    if (this.i >= this.src.length) return { kind: "text", value: "" };
-
-    const ch = this.src[this.i];
-    if (ch === "{") {
-      this.i++;
-      const children = this.parseSequence(true);
-      return children.length === 1 ? children[0] : { kind: "row", children };
-    }
-    if (ch === "\\") {
-      this.i++;
-      let cmd = "";
-      while (this.i < this.src.length && /[A-Za-z]/.test(this.src[this.i])) {
-        cmd += this.src[this.i++];
-      }
-      if (!cmd && this.i < this.src.length) {
-        const sym = this.src[this.i++];
-        return { kind: "text", value: sym === "," || sym === ";" ? " " : sym };
-      }
-      if (cmd === "frac") {
-        const num = this.parseGroupOrAtom();
-        const den = this.parseGroupOrAtom();
-        return { kind: "frac", num, den };
-      }
-      if (cmd === "sqrt") {
-        const body = this.parseGroupOrAtom();
-        return { kind: "sqrt", body };
-      }
-      return { kind: "text", value: LATEX_SYMBOLS[cmd] ?? cmd };
-    }
-
-    this.i++;
-    return { kind: "text", value: ch };
-  }
-
-  private parseGroupOrAtom(): MathNode {
-    while (this.i < this.src.length && this.src[this.i] === " ") this.i++;
-    return this.parseAtom();
-  }
+function resolveColor(value: string | undefined, inherited: string, currentColor: string): string {
+  if (!value) return inherited;
+  if (value === "currentColor") return currentColor;
+  return value;
 }
 
-const MATH_FONT = `'Cambria Math', 'STIX Two Math', Georgia, serif`;
-
-function measureNode(c2d: CanvasRenderingContext2D, node: MathNode, size: number): BoxMetrics {
-  switch (node.kind) {
-    case "text": {
-      const renderSize = isTallOp(node) ? size * 1.28 : size;
-      const weight = isStackedLimitOp(node) && node.value === "lim" ? "normal" : "italic";
-      c2d.font = `${weight} 500 ${renderSize}px ${MATH_FONT}`;
-      const w = c2d.measureText(node.value).width;
-      const ascFactor = isTallOp(node) ? 0.78 : 0.72;
-      const descFactor = isTallOp(node) ? 0.28 : 0.24;
-      return { width: w, ascent: renderSize * ascFactor, descent: renderSize * descFactor };
-    }
-    case "row": {
-      let w = 0;
-      let asc = size * 0.5;
-      let desc = size * 0.15;
-      for (const ch of node.children) {
-        const m = measureNode(c2d, ch, size);
-        w += m.width;
-        asc = Math.max(asc, m.ascent);
-        desc = Math.max(desc, m.descent);
+function applySvgTransform(c2d: CanvasRenderingContext2D, raw: string | undefined): void {
+  if (!raw) return;
+  const re = /([a-zA-Z]+)\(([^)]*)\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(raw)) !== null) {
+    const fn = match[1];
+    const args = match[2]
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (fn === "translate") {
+      c2d.translate(args[0] ?? 0, args[1] ?? 0);
+    } else if (fn === "scale") {
+      const sx = args[0] ?? 1;
+      c2d.scale(sx, args[1] ?? sx);
+    } else if (fn === "rotate") {
+      const rad = ((args[0] ?? 0) * Math.PI) / 180;
+      if (args.length >= 3) {
+        c2d.translate(args[1], args[2]);
+        c2d.rotate(rad);
+        c2d.translate(-args[1], -args[2]);
+      } else {
+        c2d.rotate(rad);
       }
-      return { width: w, ascent: asc, descent: desc };
-    }
-    case "frac": {
-      const subSize = size * 0.74;
-      const nm = measureNode(c2d, node.num, subSize);
-      const dm = measureNode(c2d, node.den, subSize);
-      const padX = size * 0.16;
-      const gap = size * 0.14;
-      return {
-        width: Math.max(nm.width, dm.width) + padX * 2,
-        ascent: size * 0.28 + gap + nm.ascent + nm.descent,
-        descent: gap + dm.ascent + dm.descent - size * 0.12,
-      };
-    }
-    case "sqrt": {
-      const bm = measureNode(c2d, node.body, size);
-      const hookW = size * 0.5;
-      return {
-        width: hookW + bm.width + size * 0.14,
-        ascent: bm.ascent + size * 0.2,
-        descent: bm.descent,
-      };
-    }
-    case "sup": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const em = measureNode(c2d, node.exp, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const gap = size * 0.08;
-        return {
-          width: Math.max(bm.width, em.width) + size * 0.08,
-          ascent: bm.ascent + gap + em.ascent + em.descent,
-          descent: bm.descent,
-        };
-      }
-      return {
-        width: bm.width + em.width + size * 0.03,
-        ascent: Math.max(bm.ascent, size * 0.36 + em.ascent + em.descent),
-        descent: bm.descent,
-      };
-    }
-    case "sub": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const sm = measureNode(c2d, node.sub, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const gap = size * 0.08;
-        return {
-          width: Math.max(bm.width, sm.width) + size * 0.08,
-          ascent: bm.ascent,
-          descent: bm.descent + gap + sm.ascent + sm.descent,
-        };
-      }
-      return {
-        width: bm.width + sm.width + size * 0.03,
-        ascent: bm.ascent,
-        descent: Math.max(bm.descent, size * 0.14 + sm.descent + sm.ascent * 0.45),
-      };
-    }
-    case "subsup": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const sm = measureNode(c2d, node.sub, scriptSize);
-      const em = measureNode(c2d, node.exp, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const gap = size * 0.08;
-        return {
-          width: Math.max(bm.width, sm.width, em.width) + size * 0.08,
-          ascent: bm.ascent + gap + em.ascent + em.descent,
-          descent: bm.descent + gap + sm.ascent + sm.descent,
-        };
-      }
-      return {
-        width: bm.width + Math.max(sm.width, em.width) + size * 0.04,
-        ascent: Math.max(bm.ascent, (isTallOp(node.base) ? size * 0.62 : size * 0.36) + em.ascent + em.descent),
-        descent: Math.max(bm.descent, (isTallOp(node.base) ? size * 0.28 : size * 0.14) + sm.descent + sm.ascent * 0.45),
-      };
+    } else if (fn === "matrix" && args.length >= 6) {
+      c2d.transform(args[0], args[1], args[2], args[3], args[4], args[5]);
     }
   }
 }
 
-function drawNode(
+function isLiteElement(node: LiteNode): node is LiteElement {
+  return typeof (node as LiteElement).kind === "string" && (node as LiteElement).kind !== "#text";
+}
+
+function drawSvgElement(
   c2d: CanvasRenderingContext2D,
-  node: MathNode,
-  x: number,
-  baselineY: number,
-  size: number,
-  color: string,
+  el: LiteElement,
+  inherited: PaintState,
+  currentColor: string,
 ): void {
-  switch (node.kind) {
-    case "text": {
-      const renderSize = isTallOp(node) ? size * 1.28 : size;
-      const weight = isStackedLimitOp(node) && node.value === "lim" ? "normal" : "italic";
-      c2d.font = `${weight} 500 ${renderSize}px ${MATH_FONT}`;
-      c2d.fillStyle = color;
-      c2d.textAlign = "left";
-      c2d.textBaseline = "alphabetic";
-      c2d.fillText(node.value, x, baselineY);
-      return;
-    }
-    case "row": {
-      let cx = x;
-      for (const ch of node.children) {
-        const m = measureNode(c2d, ch, size);
-        drawNode(c2d, ch, cx, baselineY, size, color);
-        cx += m.width;
-      }
-      return;
-    }
-    case "frac": {
-      const subSize = size * 0.74;
-      const nm = measureNode(c2d, node.num, subSize);
-      const dm = measureNode(c2d, node.den, subSize);
-      const padX = size * 0.16;
-      const gap = size * 0.12;
-      const barW = Math.max(nm.width, dm.width) + padX * 2;
-      const barY = baselineY - size * 0.28;
+  const attrs = el.attributes ?? {};
+  const paint: PaintState = {
+    fill: resolveColor(attrs.fill, inherited.fill, currentColor),
+    stroke: resolveColor(attrs.stroke, inherited.stroke, currentColor),
+    strokeWidth:
+      attrs["stroke-width"] !== undefined ? parseFloat(attrs["stroke-width"]) || 0 : inherited.strokeWidth,
+  };
 
-      // Fraction bar
-      c2d.strokeStyle = color;
-      c2d.lineWidth = Math.max(1.5, size * 0.052);
+  c2d.save();
+  applySvgTransform(c2d, attrs.transform);
+
+  const tag = el.kind;
+  if (tag === "path" && attrs.d) {
+    const path = new Path2D(attrs.d);
+    if (paint.fill && paint.fill !== "none") {
+      c2d.fillStyle = paint.fill;
+      c2d.fill(path);
+    }
+    if (paint.stroke && paint.stroke !== "none" && paint.strokeWidth > 0) {
+      c2d.strokeStyle = paint.stroke;
+      c2d.lineWidth = paint.strokeWidth;
+      c2d.stroke(path);
+    }
+  } else if (tag === "rect") {
+    const x = parseFloat(attrs.x ?? "0") || 0;
+    const y = parseFloat(attrs.y ?? "0") || 0;
+    const w = parseFloat(attrs.width ?? "0") || 0;
+    const h = parseFloat(attrs.height ?? "0") || 0;
+    if (w > 0 && h > 0) {
+      if (paint.fill && paint.fill !== "none") {
+        c2d.fillStyle = paint.fill;
+        c2d.fillRect(x, y, w, h);
+      }
+      if (paint.stroke && paint.stroke !== "none" && paint.strokeWidth > 0) {
+        c2d.strokeStyle = paint.stroke;
+        c2d.lineWidth = paint.strokeWidth;
+        c2d.strokeRect(x, y, w, h);
+      }
+    }
+  } else if (tag === "line") {
+    const x1 = parseFloat(attrs.x1 ?? "0") || 0;
+    const y1 = parseFloat(attrs.y1 ?? "0") || 0;
+    const x2 = parseFloat(attrs.x2 ?? "0") || 0;
+    const y2 = parseFloat(attrs.y2 ?? "0") || 0;
+    if (paint.stroke && paint.stroke !== "none" && paint.strokeWidth > 0) {
       c2d.beginPath();
-      c2d.moveTo(x + size * 0.04, barY);
-      c2d.lineTo(x + barW - size * 0.04, barY);
+      c2d.moveTo(x1, y1);
+      c2d.lineTo(x2, y2);
+      c2d.strokeStyle = paint.stroke;
+      c2d.lineWidth = paint.strokeWidth;
       c2d.stroke();
-
-      // Numerator & denominator centered
-      drawNode(c2d, node.num, x + (barW - nm.width) * 0.5, barY - gap - nm.descent, subSize, color);
-      drawNode(c2d, node.den, x + (barW - dm.width) * 0.5, barY + gap + dm.ascent, subSize, color);
-      return;
     }
-    case "sqrt": {
-      const bm = measureNode(c2d, node.body, size);
-      const hookW = size * 0.5;
-      const topY = baselineY - bm.ascent - size * 0.14;
-      const botY = baselineY + bm.descent * 0.55;
-      const endX = x + hookW + bm.width + size * 0.12;
-
-      c2d.strokeStyle = color;
-      c2d.lineWidth = Math.max(1.6, size * 0.05);
-      c2d.lineJoin = "round";
-      c2d.beginPath();
-      c2d.moveTo(x + size * 0.06, baselineY - bm.ascent * 0.35);
-      c2d.lineTo(x + hookW * 0.42, botY);
-      c2d.lineTo(x + hookW * 0.88, topY);
-      c2d.lineTo(endX, topY);
-      c2d.stroke();
-
-      drawNode(c2d, node.body, x + hookW + size * 0.04, baselineY, size, color);
-      return;
-    }
-    case "sup": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const em = measureNode(c2d, node.exp, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const boxW = Math.max(bm.width, em.width) + size * 0.08;
-        const gap = size * 0.08;
-        drawNode(c2d, node.base, x + (boxW - bm.width) * 0.5, baselineY, size, color);
-        drawNode(
-          c2d,
-          node.exp,
-          x + (boxW - em.width) * 0.5,
-          baselineY - bm.ascent - gap - em.descent,
-          scriptSize,
-          color,
-        );
-        return;
+  } else if (tag === "g" || tag === "svg" || tag === "a") {
+    for (const child of el.children) {
+      if (isLiteElement(child)) {
+        drawSvgElement(c2d, child, paint, currentColor);
       }
-      drawNode(c2d, node.base, x, baselineY, size, color);
-      drawNode(c2d, node.exp, x + bm.width + size * 0.03, baselineY - size * 0.42, scriptSize, color);
-      return;
-    }
-    case "sub": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const sm = measureNode(c2d, node.sub, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const boxW = Math.max(bm.width, sm.width) + size * 0.08;
-        const gap = size * 0.08;
-        drawNode(c2d, node.base, x + (boxW - bm.width) * 0.5, baselineY, size, color);
-        drawNode(
-          c2d,
-          node.sub,
-          x + (boxW - sm.width) * 0.5,
-          baselineY + bm.descent + gap + sm.ascent,
-          scriptSize,
-          color,
-        );
-        return;
-      }
-      drawNode(c2d, node.base, x, baselineY, size, color);
-      drawNode(c2d, node.sub, x + bm.width + size * 0.03, baselineY + size * 0.22, scriptSize, color);
-      return;
-    }
-    case "subsup": {
-      const bm = measureNode(c2d, node.base, size);
-      const scriptSize = size * 0.62;
-      const sm = measureNode(c2d, node.sub, scriptSize);
-      const em = measureNode(c2d, node.exp, scriptSize);
-      if (isStackedLimitOp(node.base)) {
-        const boxW = Math.max(bm.width, sm.width, em.width) + size * 0.08;
-        const gap = size * 0.08;
-        drawNode(c2d, node.base, x + (boxW - bm.width) * 0.5, baselineY, size, color);
-        drawNode(
-          c2d,
-          node.exp,
-          x + (boxW - em.width) * 0.5,
-          baselineY - bm.ascent - gap - em.descent,
-          scriptSize,
-          color,
-        );
-        drawNode(
-          c2d,
-          node.sub,
-          x + (boxW - sm.width) * 0.5,
-          baselineY + bm.descent + gap + sm.ascent,
-          scriptSize,
-          color,
-        );
-        return;
-      }
-      const scriptX = x + bm.width + size * 0.03;
-      const supShift = isTallOp(node.base) ? size * 0.66 : size * 0.42;
-      const subShift = isTallOp(node.base) ? size * 0.36 : size * 0.22;
-      drawNode(c2d, node.base, x, baselineY, size, color);
-      drawNode(c2d, node.exp, scriptX, baselineY - supShift, scriptSize, color);
-      drawNode(c2d, node.sub, scriptX, baselineY + subShift, scriptSize, color);
-      return;
     }
   }
+
+  c2d.restore();
+}
+
+function findSvgRoot(node: LiteNode): LiteElement | null {
+  if (!isLiteElement(node)) return null;
+  if (node.kind === "svg") return node;
+  for (const child of node.children) {
+    const found = findSvgRoot(child);
+    if (found) return found;
+  }
+  return null;
 }
 
 function colorToCSS(color: SolidColorInput): string {
@@ -485,19 +245,21 @@ function colorToCSS(color: SolidColorInput): string {
 }
 
 /**
- * Self-contained 2D WebGL2 math equation shape (`Latex`).
+ * 2D WebGL2 LaTeX equation shape powered by **MathJax** (`mathjax-full`).
  *
- * Works **offline with zero external dependencies** using a built-in recursive
- * math layout engine supporting:
- * - Real **stacked fractions** (`\frac{a}{b}`) with horizontal bar
- * - Real **square roots** (`\sqrt{x}`) with radical overbar
- * - Proper **superscripts & subscripts** (`x^{2}`, `a_{i}`)
- * - Full Greek alphabet, calculus, logic, set theory, arrows, and functions
+ * Converts TeX synchronously into pure MathJax SVG vector paths (`fontCache: "none"`)
+ * and rasterizes them directly onto a high-DPI Canvas2D texture via `Path2D` —
+ * zero webfonts, zero `foreignObject`, zero async flicker, and frame-exact export.
+ *
+ * Supports full TeX/LaTeX (`AllPackages`): fractions, roots, aligned matrices,
+ * integrals, summations with exact centered limits, `\color`, `\mathbb`, `\mathcal`,
+ * `\vec`, `\hat`, `\text`, and more.
  */
 export class Latex extends Shape {
   private _tex: SignalProp<string>;
   fontSize: number;
   padding: number;
+  display: boolean;
 
   private canvas2d: HTMLCanvasElement | null = null;
   private texture: WebGLTexture | null = null;
@@ -515,6 +277,7 @@ export class Latex extends Shape {
     this._tex = options.tex ?? "E = mc^2";
     this.fontSize = options.fontSize ?? 48;
     this.padding = options.padding ?? 16;
+    this.display = options.display ?? true;
   }
 
   get tex(): string {
@@ -559,7 +322,7 @@ export class Latex extends Shape {
   private ensureTexture(ctx: GLContext): void {
     const rawTex = this.tex;
     const cssFill = colorToCSS(this.fill as SolidColorInput);
-    const key = `${rawTex}|${this.fontSize}|${cssFill}|${this.padding}`;
+    const key = `${rawTex}|${this.fontSize}|${cssFill}|${this.padding}|${this.display ? 1 : 0}`;
     if (key === this.lastKey && this.texture && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -567,18 +330,43 @@ export class Latex extends Shape {
     const c2d = this.canvas2d.getContext("2d");
     if (!c2d) return;
 
-    const scale = 2;
-    const ast = new TexParser(rawTex).parse();
-    const metrics = measureNode(c2d, ast, this.fontSize);
+    const { doc } = getMathJax();
+    const mjxNode = doc.convert(rawTex, { display: this.display }) as LiteElement;
+    const svgRoot = findSvgRoot(mjxNode);
+    if (!svgRoot) return;
 
-    this.logicalW = Math.max(12, Math.ceil(metrics.width + this.padding * 2));
-    this.logicalH = Math.max(12, Math.ceil(metrics.ascent + metrics.descent + this.padding * 2));
-    this.canvas2d.width = this.logicalW * scale;
-    this.canvas2d.height = this.logicalH * scale;
+    const vbParts = (svgRoot.attributes.viewBox ?? "0 -750 1000 1000")
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    const vbX = vbParts[0] || 0;
+    const vbY = vbParts[1] || 0;
+    const vbW = Math.max(1, vbParts[2] || 1000);
+    const vbH = Math.max(1, vbParts[3] || 1000);
 
-    c2d.scale(scale, scale);
-    c2d.clearRect(0, 0, this.logicalW, this.logicalH);
-    drawNode(c2d, ast, this.padding, this.padding + metrics.ascent, this.fontSize, cssFill);
+    // MathJax SVG uses 1000 units per 1em
+    const unitScale = this.fontSize / 1000;
+    this.logicalW = Math.max(12, Math.ceil(vbW * unitScale + this.padding * 2));
+    this.logicalH = Math.max(12, Math.ceil(vbH * unitScale + this.padding * 2));
+
+    // High-DPI supersampling capped safely at 4096px max texture dimension
+    const dpr = Math.min(3, 4096 / Math.max(this.logicalW, this.logicalH, 1));
+    this.canvas2d.width = Math.max(1, Math.ceil(this.logicalW * dpr));
+    this.canvas2d.height = Math.max(1, Math.ceil(this.logicalH * dpr));
+
+    c2d.setTransform(1, 0, 0, 1, 0, 0);
+    c2d.clearRect(0, 0, this.canvas2d.width, this.canvas2d.height);
+    c2d.scale(dpr, dpr);
+    c2d.translate(this.padding, this.padding);
+    c2d.scale(unitScale, unitScale);
+    c2d.translate(-vbX, -vbY);
+
+    drawSvgElement(
+      c2d,
+      svgRoot,
+      { fill: cssFill, stroke: "none", strokeWidth: 0 },
+      cssFill,
+    );
 
     const gl = ctx.gl;
     if (!this.texture || this.texOwner !== ctx) {
@@ -586,6 +374,7 @@ export class Latex extends Shape {
       this.texOwner = ctx;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.canvas2d);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);

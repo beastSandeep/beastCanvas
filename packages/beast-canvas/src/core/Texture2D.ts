@@ -116,6 +116,8 @@ export class Texture2D {
     this.bind(0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, this.flipY ? 1 : 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    // Restore default WebGL2 state so canvas2D textures (Txt/Latex/Code) never flip upside-down
+    if (this.flipY) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
 
     this.width = source.width;
     this.height = source.height;
@@ -132,6 +134,7 @@ export class Texture2D {
     this.bind(0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, this.flipY ? 1 : 0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    if (this.flipY) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
 
     this.width = width;
     this.height = height;

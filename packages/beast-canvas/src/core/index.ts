@@ -12,6 +12,7 @@ export type {
   RadialGradientOptions,
   ResolvedGradientStop,
   SolidColorInput,
+  SuggestedColor,
   Vec2,
 } from "./Color";
 

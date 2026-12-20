@@ -268,14 +268,16 @@ export function* countTo(
 // --- Manim-Style Text & Shape Animations ---
 
 /**
- * Manim-style **`Write`** animation for `Txt`.
- * First draws the outline stroke progressively left-to-right (`strokeProgress: 0 → 1`),
- * then smoothly fades the fill opacity in (`fillOpacity: 0 → 1`).
+ * Manim-style staggered **`Write`** animation for `Txt`.
+ * Each letter starts with a slight left-to-right offset:
+ * - `0% → 70%`: traces that letter's outline stroke progressively
+ * - `70% → 100%`: fades that letter's stroke out while bringing its fill in smoothly
+ *   — without waiting for the rest of the word to finish!
  */
 export function* write(
   txt: Txt,
   fullText?: string,
-  duration = 1.2,
+  duration = 1.4,
   ease: EasingFn = Easing.easeInOutCubic,
 ): ThreadGenerator {
   const target = fullText ?? txt.text;
@@ -283,31 +285,21 @@ export function* write(
   const origLineWidth = txt.lineWidth;
   const origOpacity = txt.opacity || 1;
   const hasVisibleStroke = Color.toRGBA(origStroke)[3] > 0.01;
-
   const activeLineWidth =
     origLineWidth > 0 ? origLineWidth : Math.max(0.9, Math.min(2.2, txt.fontSize * 0.016));
+
   txt.text = target;
   txt.stroke = hasVisibleStroke ? origStroke : (txt.fill as SolidColorInput);
   txt.lineWidth = activeLineWidth;
-  txt.fillOpacity = 0;
-  txt.strokeProgress = 0;
+  txt.fillOpacity = 1;
+  txt.strokeProgress = 1;
+  txt.writeProgress = 0;
   txt.opacity = origOpacity;
 
-  const split = duration * 0.62;
   let elapsed = 0;
   while (elapsed < duration) {
-    if (elapsed < split) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, split)));
-      txt.strokeProgress = p;
-      txt.fillOpacity = 0;
-      txt.lineWidth = activeLineWidth;
-    } else {
-      const p = ease(clamp01((elapsed - split) / Math.max(1e-6, duration - split)));
-      txt.strokeProgress = 1;
-      txt.fillOpacity = p;
-      // Gently settle stroke width back to original (0 if no permanent outline was set)
-      txt.lineWidth = lerp(activeLineWidth, origLineWidth, p);
-    }
+    const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+    txt.writeProgress = p;
     elapsed += yield;
   }
 
@@ -316,6 +308,7 @@ export function* write(
   txt.lineWidth = origLineWidth;
   txt.fillOpacity = 1;
   txt.strokeProgress = 1;
+  txt.writeProgress = 1;
   txt.opacity = origOpacity;
 }
 

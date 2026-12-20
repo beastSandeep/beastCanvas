@@ -18,8 +18,29 @@ export interface ResolvedGradientStop {
 
 export type Vec2 = [number, number];
 
+/** Curated palette suggestions surfaced in IDE autocomplete (any CSS hex/rgb string is still accepted). */
+export type SuggestedColor =
+  | "#38bdf8"
+  | "#7dd3fc"
+  | "#818cf8"
+  | "#a855f7"
+  | "#c084fc"
+  | "#f472b6"
+  | "#f43f5e"
+  | "#ef4444"
+  | "#f59e0b"
+  | "#fde68a"
+  | "#4ade80"
+  | "#22d3ee"
+  | "#e2e8f0"
+  | "#f8fafc"
+  | "#0f172a"
+  | "#070b14"
+  | "#ffffff"
+  | "#000000";
+
 /** Any solid color representation accepted by `Color` and shape props. */
-export type SolidColorInput = Color | RGBA | [number, number, number] | string;
+export type SolidColorInput = Color | RGBA | [number, number, number] | SuggestedColor | (string & {});
 
 /** Any solid color OR gradient accepted by shape `fill` / `stroke`. */
 export type FillInput = SolidColorInput | Gradient;

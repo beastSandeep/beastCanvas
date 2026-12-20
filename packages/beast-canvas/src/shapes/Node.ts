@@ -3,22 +3,31 @@ import { Vector3 } from "../core/math/Vector";
 import { Transform } from "../core/Transform";
 
 export interface NodeOptions {
-  /** Optional debug label shown in Scene Graph, `Debug` logs, and crash reports. */
+  /** Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs. */
   name?: string;
+  /** World/local X coordinate (px) or reactive getter `() => ...`. @default 0 */
   x?: SignalProp<number>;
+  /** World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. @default 0 */
   y?: SignalProp<number>;
+  /** World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. @default 0 */
   z?: SignalProp<number>;
+  /** Rotation around the X axis in degrees. @default 0 */
   rotationX?: number;
+  /** Rotation around the Y axis in degrees. @default 0 */
   rotationY?: number;
+  /** Rotation around the Z axis in degrees (CCW). @default 0 */
   rotationZ?: number;
-  /** Shorthand alias for `rotationZ`. */
+  /** Shorthand alias for `rotationZ` in degrees. @default 0 */
   rotation?: number;
+  /** Uniform scale multiplier or 3D `Vector3`. @default 1 */
   scale?: number | Vector3;
-  /** Local pivot point `[x, y, z]` around which rotation and scaling occur. */
+  /** Local pivot `Vector3` around which rotation and scaling occur. @default (0, 0, 0) */
   pivot?: Vector3;
-  opacity?: number;
-  visible?: boolean;
-  /** Draw order bias within the transparent pass (lower draws earlier). */
+  /** Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. @default 1 */
+  opacity?: SignalProp<number>;
+  /** Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). @default true */
+  visible?: SignalProp<boolean>;
+  /** Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). @default 0 */
   renderOrder?: number;
 }
 
@@ -37,8 +46,8 @@ export class Node extends Transform {
   parent: Node | null = null;
   /** Child nodes inheriting this node's transform and opacity. */
   readonly children: Node[] = [];
-  opacity: number;
-  visible: boolean;
+  private _opacity: SignalProp<number>;
+  private _visible: SignalProp<boolean>;
   /** Draw order bias within the transparent pass (lower draws earlier, e.g. `-1` for floors). */
   renderOrder: number;
 
@@ -74,9 +83,25 @@ export class Node extends Transform {
       this.pivot.set(options.pivot.x(), options.pivot.y(), options.pivot.z());
     }
 
-    this.opacity = options.opacity ?? 1;
-    this.visible = options.visible ?? true;
+    this._opacity = options.opacity ?? 1;
+    this._visible = options.visible ?? true;
     this.renderOrder = options.renderOrder ?? 0;
+  }
+
+  get opacity(): number {
+    return typeof this._opacity === "function" ? this._opacity() : this._opacity;
+  }
+
+  set opacity(value: SignalProp<number>) {
+    this._opacity = value;
+  }
+
+  get visible(): boolean {
+    return typeof this._visible === "function" ? this._visible() : this._visible;
+  }
+
+  set visible(value: SignalProp<boolean>) {
+    this._visible = value;
   }
 
   /** Attaches one or more child nodes to this node's transform hierarchy. */

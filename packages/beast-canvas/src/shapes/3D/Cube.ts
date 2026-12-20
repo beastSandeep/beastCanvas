@@ -5,7 +5,6 @@ import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
 import { VertexArray } from "../../core/VertexArray";
 import {
-  buildWireframeIndices,
   getLightUniforms,
   LIGHTING_GLSL,
   resolveViewMode,
@@ -196,7 +195,13 @@ function getCubeGPU(ctx: GLContext): CubeGPU {
 
   const vbo = ctx.buffer("vertex", vertices, "static");
   const ibo = ctx.buffer("index", indices, "static");
-  const wireArr = buildWireframeIndices(indices);
+  // Clean quad-only edges (no diagonal triangulation slashes on Cube faces)
+  const quadEdges: number[] = [];
+  for (let f = 0; f < 6; f++) {
+    const b = f * 4;
+    quadEdges.push(b, b + 1, b + 1, b + 2, b + 2, b + 3, b + 3, b);
+  }
+  const wireArr = new Uint16Array(quadEdges);
   const wireIbo = ctx.buffer("index", wireArr, "static");
   const stride = 8 * 4;
 
@@ -287,6 +292,15 @@ export class Cube extends Shape {
     } else if (mode === "vertex") {
       vao.bind();
       gl.drawArrays(gl.POINTS, 0, 24);
+    } else if (mode === "solid-wire") {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 1);
+      vao.bind();
+      gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      program.setUniform("uViewMode", 1);
+      wireVao.bind();
+      gl.drawElements(gl.LINES, wireCount, gl.UNSIGNED_SHORT, 0);
     } else {
       vao.bind();
       gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);

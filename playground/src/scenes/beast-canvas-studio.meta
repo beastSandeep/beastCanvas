@@ -19,7 +19,7 @@
     "fps": 60,
     "scale": 1,
     "codec": "av1",
-    "bitrateMbps": 24
+    "bitrateMbps": 25
   },
   "hud": {
     "visible": true,
@@ -33,15 +33,9 @@
     "cullFace": true
   },
   "scenes": {
-    "3d-lighting-studio": {
+    "black-hole": {
       "timeEvents": {
-        "lights-sweep": 0.4919781049452814
-      }
-    },
-    "showcase-wow": {
-      "timeEvents": {
-        "drop": 0.9633729301653897,
-        "glitch-drop": 0.10874730021598644
+        "warp-peak": 0.6006417516043814
       }
     }
   }

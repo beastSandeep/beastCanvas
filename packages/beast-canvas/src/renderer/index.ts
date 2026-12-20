@@ -14,3 +14,10 @@ export {
   resolveViewMode,
 } from "./Lighting";
 export type { SceneLightData, ViewMode } from "./Lighting";
+export {
+  createStudioEnvironmentTexture,
+  getEnvironmentUniforms,
+  setActiveEnvironment,
+} from "./Environment";
+export { ShadowMap } from "./ShadowMap";
+export type { ShadowMapOptions } from "./ShadowMap";

@@ -474,7 +474,13 @@ vec4 shadeWithMaterial(vec4 baseFill, vec3 worldPos, vec3 baseNormal, vec2 rawUV
 
   float shininess = max(4.0, pow(1.0 - rough, 2.0) * 160.0 + baseShininess * 0.15);
   vec3 lit = computeLitColor(albedo.rgb * mix(1.0, 0.45, metal), worldPos, N, shininess);
-  // Metallic surfaces tint highlights with albedo; dielectric stays crisp
+  // Real IBL environment reflection with Schlick Fresnel weighted by metalness & roughness
+  vec3 V = normalize(uCameraPos - worldPos);
+  vec3 F0 = mix(vec3(0.04), albedo.rgb, metal);
+  float cosTheta = max(dot(N, V), 0.0);
+  vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+  vec3 envRefl = sampleEnvReflection(reflect(-V, N), rough);
+  lit += envRefl * fresnel * (1.0 - rough * 0.65) * ao;
   lit = mix(lit, lit * mix(vec3(1.0), albedo.rgb, 0.65), metal);
   lit = mix(lit * ao, lit, specMask * 0.15);
 

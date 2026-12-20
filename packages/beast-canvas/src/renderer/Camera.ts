@@ -1,3 +1,5 @@
+import { clamp01, Easing, EasingFn, lerp } from "../animation/easing";
+import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
 import { Transform } from "../core/Transform";
@@ -84,6 +86,116 @@ export class Camera extends Transform {
   lookAt(x: number, y: number, z: number): this {
     this.target = new Vector3(x, y, z);
     return this;
+  }
+
+  /** Smoothly tweens camera position `(x, y, z)` over `duration` seconds. */
+  *moveTo(
+    x: number,
+    y: number,
+    z = this.position.z(),
+    duration = 0.8,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const sx = this.position.x();
+    const sy = this.position.y();
+    const sz = this.position.z();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
+      elapsed += yield;
+    }
+    this.position.set(x, y, z);
+  }
+
+  /** Smoothly tweens `zoom` (orthographic) or `fov` (perspective) over `duration` seconds. */
+  *zoomTo(
+    value: number,
+    duration = 0.8,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const isOrtho = this.projection === "orthographic";
+    const from = isOrtho ? this.zoom : this.fov;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      const next = lerp(from, value, p);
+      if (isOrtho) this.zoom = Math.max(0.01, next);
+      else this.fov = Math.max(10, Math.min(140, next));
+      elapsed += yield;
+    }
+    if (isOrtho) this.zoom = Math.max(0.01, value);
+    else this.fov = Math.max(10, Math.min(140, value));
+  }
+
+  /** Smoothly transitions the camera's lookAt target to `(x, y, z)`. */
+  *lookAtTo(
+    x: number,
+    y: number,
+    z = 0,
+    duration = 0.8,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const sx = this.target ? this.target.x() : this.position.x();
+    const sy = this.target ? this.target.y() : this.position.y();
+    const sz = this.target ? this.target.z() : 0;
+    this.target = new Vector3(sx, sy, sz);
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.target.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
+      elapsed += yield;
+    }
+    this.target.set(x, y, z);
+  }
+
+  /** Applies a damped cinematic camera shake around the current position. */
+  *shake(intensity = 12, duration = 0.45): ThreadGenerator {
+    const bx = this.position.x();
+    const by = this.position.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const raw = clamp01(elapsed / Math.max(1e-6, duration));
+      const decay = (1 - raw) * (1 - raw);
+      this.position.x(bx + Math.sin(raw * Math.PI * 12) * intensity * decay);
+      this.position.y(by + Math.cos(raw * Math.PI * 15) * intensity * 0.7 * decay);
+      elapsed += yield;
+    }
+    this.position.x(bx);
+    this.position.y(by);
+  }
+
+  /** Resets position/rotation/zoom back to default framing. */
+  *reset(
+    duration = 0.6,
+    viewportHeight = 1080,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const halfFovRad = ((45 * Math.PI) / 180) * 0.5;
+    const targetZ = (viewportHeight * 0.5) / Math.tan(halfFovRad);
+    const sx = this.position.x();
+    const sy = this.position.y();
+    const sz = this.position.z();
+    const srx = this.rotation.x();
+    const sry = this.rotation.y();
+    const srz = this.rotation.z();
+    const szoom = this.zoom;
+    const sfov = this.fov;
+    this.target = null;
+
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.set(lerp(sx, 0, p), lerp(sy, 0, p), lerp(sz, targetZ, p));
+      this.rotation.set(lerp(srx, 0, p), lerp(sry, 0, p), lerp(srz, 0, p));
+      this.zoom = lerp(szoom, 1, p);
+      this.fov = lerp(sfov, 45, p);
+      elapsed += yield;
+    }
+    this.position.set(0, 0, targetZ);
+    this.rotation.set(0, 0, 0);
+    this.zoom = 1;
+    this.fov = 45;
   }
 
   getProjectionMatrix(viewportWidth: number, viewportHeight: number): Matrix4 {

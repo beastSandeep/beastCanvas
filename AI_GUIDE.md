@@ -48,28 +48,44 @@ F:\beastCanvas\
 │   │   ├── Program.ts           # Shader program wrapper
 │   │   └── createCanvas.ts      # Optional standalone non-Studio setup
 │   ├── shapes/
-│   │   ├── Shape.ts             # Base class (reactive fill/stroke/x/y/z + anchors)
+│   │   ├── Node.ts              # Top-level scene node (reactive x/y/z/opacity/visible)
+│   │   ├── Shape.ts             # Base class (reactive fill/stroke + moveTo/rotateTo/scaleTo/fillTo/strokeTo/opacityTo)
 │   │   ├── Group.ts             # Transform & opacity container
 │   │   ├── 2D/
-│   │   │   ├── Rect.ts          # Rounded/solid/gradient rect
+│   │   │   ├── Rect.ts          # Rounded/solid/gradient rect (reactive width/height/radius)
 │   │   │   ├── Circle.ts        # SDF circle (reactive radius)
 │   │   │   ├── Triangle.ts      # SDF triangle
-│   │   │   ├── Line.ts          # SDF line (reactive from/to, dashes, arrows, offsets)
+│   │   │   ├── Line.ts          # SDF line (reactive from/to/start/end, dashes, arrows, offsets)
 │   │   │   ├── BezierCurve.ts   # Cubic Bezier ribbon (p0..p3, draggable in Studio)
-│   │   │   └── Txt.ts           # Cached 2x canvas texture text (reactive text/fill)
+│   │   │   ├── Txt.ts           # Cached high-DPI canvas text (staggered Manim write())
+│   │   │   ├── Code.ts          # Syntax-highlighted code block
+│   │   │   ├── Latex.ts         # Synchronous MathJax (mathjax-full) TeX -> SVG -> Path2D
+│   │   │   ├── Img.ts           # WebGL2 raster image (SDF radius, contain/cover/fill)
+│   │   │   ├── Svg.ts           # WebGL2 inline/URL SVG (high-DPI, tint)
+│   │   │   └── Video.ts         # WebGL2 HTML5 video (reactive time scrubbing)
 │   │   └── 3D/
-│   │       ├── Cube.ts          # 3D shaded/stroked cube
+│   │       ├── Cube.ts          # 3D shaded/stroked cube (quad-only wire)
+│   │       ├── Sphere.ts        # 3D UV sphere
+│   │       ├── Torus.ts         # 3D torus
+│   │       ├── Cylinder.ts      # 3D cylinder (quad-only wire)
+│   │       ├── Cone.ts          # 3D cone
+│   │       ├── Mesh3D.ts        # .OBJ / .STL loader
+│   │       ├── GLTFModel.ts     # .GLB / .GLTF loader
+│   │       ├── InstancedMesh.ts # GPU instancing
 │   │       └── GridFloor.ts     # Infinite-feel anti-moiré 3D grid floor
 │   ├── renderer/
 │   │   ├── Camera.ts            # Extends Transform; perspective & orthographic
 │   │   ├── PostProcess.ts       # WebGL2 effects (bloom, grain, glitch, vignette, blur, chromatic)
-│   │   └── Renderer.ts          # Calls shape.syncReactiveProps(), 3-tier pass, MSAA FBO + effects
+│   │   └── Renderer.ts          # Calls shape.syncReactiveProps() before culling, MSAA FBO + effects
 │   ├── scene/
 │   │   ├── Scene.ts             # Root scene container
 │   │   └── makeScene.ts         # makeScene(name?, function* (scene) { ... })
 │   └── ui/
-│       ├── Studio.ts            # Motion Canvas-style editor UI
+│       ├── InteractionCanvas.ts # Dedicated bitmaprenderer overlay canvas for gizmos & hit-testing
+│       ├── Studio.ts            # Dual-canvas Motion Canvas-style editor UI
 │       ├── VideoExporter.ts     # WebCodecs WebM + File System Access PNG sequence
+│       ├── GIFExporter.ts       # Pure-JS GIF89a encoder
+│       ├── AudioTrack.ts        # Web Audio waveform & playback sync
 │       └── meta.ts              # .meta state persistence (localStorage + Vite disk sync)
 └── playground/
     ├── vite.config.ts           # Registers beastCanvasMetaPlugin({ metaDir: "src/scenes" })

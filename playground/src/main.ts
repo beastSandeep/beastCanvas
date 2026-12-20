@@ -4,12 +4,14 @@ import { createStudio } from "beast-canvas";
 // import shaderFxLab from "./scenes/02-shader-fx-lab";
 // import mathSymphony from "./scenes/03-math-symphony";
 // import customShader from "./scenes/04-custom-shader";
-import showcaseWow from "./scenes/05-showcase-wow";
-import lighting3dStudio from "./scenes/06-3d-lighting-studio";
+// import showcaseWow from "./scenes/05-showcase-wow";
+// import lighting3dStudio from "./scenes/06-3d-lighting-studio";
+// import projectilePhysics from "./scenes/07-projectile-physics";
+import blackHole from "./scenes/08-black-hole";
 
 createStudio({
   canvas: "#beast-canvas",
-  scenes: [lighting3dStudio, showcaseWow],
+  scenes: [blackHole],
   width: 1920,
   height: 1080,
   previewScale: 0.5,

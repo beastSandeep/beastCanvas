@@ -1,6 +1,6 @@
 {
   "name": "beast-canvas",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A WebGL-based animation and graphics library",
   "type": "module",
   "author": "Sandeep Singh",
@@ -46,7 +46,10 @@
     "build": "vite build && tsc -p tsconfig.build.json"
   },
   "devDependencies": {
-    "vite": "^7.0.0",
-    "typescript": "^5.0.0"
+    "typescript": "^5.0.0",
+    "vite": "^7.0.0"
+  },
+  "dependencies": {
+    "mathjax-full": "^3.2.1"
   }
 }

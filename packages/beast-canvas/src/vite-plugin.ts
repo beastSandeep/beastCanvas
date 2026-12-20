@@ -39,6 +39,17 @@ export function beastCanvasMetaPlugin(options: BeastMetaPluginOptions = {}) {
     name: "beast-canvas-meta",
     config() {
       return {
+        define: {
+          // Prevents mathjax-full/js/components/version.js from calling eval('require') in browsers
+          PACKAGE_VERSION: JSON.stringify("3.2.1"),
+        },
+        optimizeDeps: {
+          esbuildOptions: {
+            define: {
+              PACKAGE_VERSION: JSON.stringify("3.2.1"),
+            },
+          },
+        },
         server: {
           watch: {
             ignored: ["**/*.meta"],
