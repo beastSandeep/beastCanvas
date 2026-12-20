@@ -40,7 +40,9 @@ npm install beast-canvas
 - **Horizontal drag-to-scrub** directly on labels, axis badges, and number inputs (`Shift` = `0.1×`, `Alt` = `10×`)
 - **Object Generator** with SVG icons, instant creation, `.obj / .stl / .glb / .gltf` model import, and copyable code output
 - **Live `.meta` sync** via `beast-canvas/vite-plugin` (auto-ignored by Vite HMR so rendering never triggers reloads)
-- **WebCodecs export** (WebM VP9/AV1/VP8 up to 4K 60fps + PNG frame sequences + pure-JS animated **GIF89a**) with separate Preview vs Render Size & resolution multiplier (`0.5×`–`4×`)
+- **Multi-track Audio Timeline:** Pass one or more tracks (`audio: StudioAudioInput | StudioAudioInput[]`) to `createStudio()` for live mirrored waveforms, drag-to-pan `offsetSeconds`, per-track volume sliders, mute (`M`), and synced playback — all persisted to `.meta` along with timeline zoom and height
+- **True Timeline Zoom & Navigation:** Smooth zoom from `0.25×` to `12×` shrinking/expanding ruler, scenes, events, and audio waveforms together, plus **`|◀ Home`**, **`End ▶|`**, and **`Fit`** controls directly on the play line
+- **WebCodecs Video + Opus Audio Export** (WebM VP9/AV1/VP8 up to 4K 60fps with mixed **Opus Track 2 audio**, async frame-exact `Video.seekFrame()` decoding, unique random filenames + PNG frame sequences + pure-JS animated **GIF89a**) with separate Preview vs Render Size & resolution multiplier (`0.5×`–`4×`)
 - **Keyboard shortcuts (`?`)** including `Space`, `←`/`→`, `B`/`I` & `N`/`O` & `X` timeline range, `E`, `Delete`/`Backspace`
 
 ### 2D, 3D & WebGL2 Engine

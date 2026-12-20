@@ -7,6 +7,17 @@
 
 export type WebCodecType = "vp8" | "vp9" | "av1";
 
+export interface AudioMixSource {
+  /** Decoded Web Audio buffer (from `AudioTrack.getAudioBuffer()`). */
+  buffer: AudioBuffer;
+  /** Volume multiplier `[0..1]`. */
+  volume: number;
+  /** Timeline start offset in seconds. */
+  offsetSeconds: number;
+  /** Skip mixing when muted. */
+  muted: boolean;
+}
+
 export interface VideoExportOptions {
   /** Source WebGL2 `<canvas>` to capture frames from. */
   canvas: HTMLCanvasElement;
@@ -24,8 +35,10 @@ export interface VideoExportOptions {
   filename?: string;
   /** Optional native File System Access directory handle (saves directly to folder). */
   directoryHandle?: FileSystemDirectoryHandle | null;
-  /** Called before each frame capture so the studio can seek deterministically. */
-  renderFrame: (timeSeconds: number) => void;
+  /** Optional audio sources mixed via `OfflineAudioContext` and encoded as Opus Track 2. */
+  audioSources?: AudioMixSource[];
+  /** Called before each frame capture so the studio can seek deterministically (may return a Promise for video decoding). */
+  renderFrame: (timeSeconds: number) => void | Promise<void>;
   /** Optional progress callback `(frameIndex, totalFrames)`. */
   onProgress?: (frame: number, total: number) => void;
   /** Optional abort signal to cancel rendering cleanly. */
@@ -45,8 +58,8 @@ export interface FrameSequenceExportOptions {
   prefix?: string;
   /** Target directory chosen via `pickExportDirectory()`. */
   directoryHandle: FileSystemDirectoryHandle;
-  /** Called before each frame capture so the studio can seek deterministically. */
-  renderFrame: (timeSeconds: number) => void;
+  /** Called before each frame capture so the studio can seek deterministically (may return a Promise for video decoding). */
+  renderFrame: (timeSeconds: number) => void | Promise<void>;
   /** Optional progress callback `(frameIndex, totalFrames)`. */
   onProgress?: (frame: number, total: number) => void;
   /** Optional abort signal to cancel rendering cleanly. */
@@ -121,7 +134,7 @@ export async function exportFramesSequence(options: FrameSequenceExportOptions):
       throw new Error("Render aborted.");
     }
     const t = startTime + i / fps;
-    renderFrame(t);
+    await renderFrame(t);
 
     const blob = await canvasToPNGBlob(canvas);
     const filename = `${prefix}${String(i + 1).padStart(padWidth, "0")}.png`;
@@ -214,9 +227,127 @@ function ebmlStr(str: string): Uint8Array {
 }
 
 interface MuxedChunk {
+  track: 1 | 2;
   data: Uint8Array;
   timestampMs: number;
   keyframe: boolean;
+}
+
+/** Standard 19-byte RFC 7845 OpusHead header for Matroska/WebM CodecPrivate. */
+function buildOpusHead(channels = 2, sampleRate = 48000, preSkip = 312): Uint8Array {
+  const buf = new Uint8Array(19);
+  const view = new DataView(buf.buffer);
+  const magic = "OpusHead";
+  for (let i = 0; i < magic.length; i++) buf[i] = magic.charCodeAt(i);
+  buf[8] = 1; // version
+  buf[9] = channels;
+  view.setUint16(10, preSkip, true);
+  view.setUint32(12, sampleRate, true);
+  view.setInt16(16, 0, true);
+  buf[18] = 0;
+  return buf;
+}
+
+async function encodeMixedOpusChunks(
+  sources: AudioMixSource[],
+  startTime: number,
+  durationSec: number,
+  sampleRate = 48000,
+): Promise<MuxedChunk[]> {
+  const active = sources.filter((s) => !s.muted && s.volume > 0.001);
+  if (
+    active.length === 0 ||
+    durationSec <= 0 ||
+    typeof OfflineAudioContext === "undefined" ||
+    typeof AudioEncoder === "undefined" ||
+    typeof AudioData === "undefined"
+  ) {
+    return [];
+  }
+
+  try {
+    const support = await AudioEncoder.isConfigSupported({
+      codec: "opus",
+      sampleRate,
+      numberOfChannels: 2,
+      bitrate: 128_000,
+    });
+    if (!support.supported) return [];
+  } catch {
+    return [];
+  }
+
+  const totalFrames = Math.max(1, Math.ceil(durationSec * sampleRate));
+  const offline = new OfflineAudioContext(2, totalFrames, sampleRate);
+
+  for (const s of active) {
+    const src = offline.createBufferSource();
+    src.buffer = s.buffer;
+    const gain = offline.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, s.volume));
+    src.connect(gain);
+    gain.connect(offline.destination);
+
+    const relOffset = s.offsetSeconds - startTime;
+    if (relOffset >= 0) {
+      src.start(relOffset, 0);
+    } else {
+      const bufStart = -relOffset;
+      if (bufStart < s.buffer.duration) {
+        src.start(0, bufStart);
+      }
+    }
+  }
+
+  const rendered = await offline.startRendering();
+  const left = rendered.getChannelData(0);
+  const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
+
+  const chunks: MuxedChunk[] = [];
+  const encoder = new AudioEncoder({
+    output: (chunk) => {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      chunks.push({
+        track: 2,
+        data,
+        timestampMs: Math.round(chunk.timestamp / 1000),
+        keyframe: true,
+      });
+    },
+    error: () => {
+      // Non-fatal: continue exporting video track
+    },
+  });
+
+  encoder.configure({
+    codec: "opus",
+    sampleRate,
+    numberOfChannels: 2,
+    bitrate: 128_000,
+  });
+
+  const frameSize = 960; // 20ms at 48kHz
+  for (let offset = 0; offset < rendered.length; offset += frameSize) {
+    const count = Math.min(frameSize, rendered.length - offset);
+    const planar = new Float32Array(count * 2);
+    planar.set(left.subarray(offset, offset + count), 0);
+    planar.set(right.subarray(offset, offset + count), count);
+    const audioData = new AudioData({
+      format: "f32-planar",
+      sampleRate,
+      numberOfFrames: count,
+      numberOfChannels: 2,
+      timestamp: Math.round((offset / sampleRate) * 1_000_000),
+      data: planar,
+    });
+    encoder.encode(audioData);
+    audioData.close();
+  }
+
+  await encoder.flush();
+  encoder.close();
+  return chunks;
 }
 
 function muxWebM(
@@ -225,6 +356,7 @@ function muxWebM(
   height: number,
   durationMs: number,
   webmCodecId: string,
+  hasAudio = false,
 ): Blob {
   // EBML Header
   const ebmlHeader = ebmlEl(
@@ -259,7 +391,7 @@ function muxWebM(
       ebmlEl([0xba], ebmlUint(height)), // PixelHeight
     ]),
   );
-  const trackEntry = ebmlEl(
+  const videoTrackEntry = ebmlEl(
     [0xae],
     concatBytes([
       ebmlEl([0xd7], ebmlUint(1)), // TrackNumber
@@ -270,9 +402,33 @@ function muxWebM(
       videoInfo,
     ]),
   );
-  const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], trackEntry);
 
-  // Clusters (start a new cluster on every keyframe or every 2000ms)
+  const trackEntries: Uint8Array[] = [videoTrackEntry];
+  if (hasAudio) {
+    const audioInfo = ebmlEl(
+      [0xe1],
+      concatBytes([
+        ebmlEl([0xb5], ebmlFloat64(48000)), // SamplingFrequency
+        ebmlEl([0x9f], ebmlUint(2)), // Channels
+      ]),
+    );
+    const audioTrackEntry = ebmlEl(
+      [0xae],
+      concatBytes([
+        ebmlEl([0xd7], ebmlUint(2)), // TrackNumber = 2
+        ebmlEl([0x73, 0xc5], ebmlUint(2)), // TrackUID = 2
+        ebmlEl([0x83], ebmlUint(2)), // TrackType = audio
+        ebmlEl([0x9c], ebmlUint(0)), // FlagLacing = 0
+        ebmlEl([0x86], ebmlStr("A_OPUS")), // CodecID
+        ebmlEl([0x63, 0xa2], buildOpusHead(2, 48000)), // CodecPrivate
+        audioInfo,
+      ]),
+    );
+    trackEntries.push(audioTrackEntry);
+  }
+  const tracks = ebmlEl([0x16, 0x54, 0xae, 0x6b], concatBytes(trackEntries));
+
+  // Clusters (start a new cluster on every video keyframe or every 2000ms)
   const clusters: Uint8Array[] = [];
   let clusterBlocks: Uint8Array[] = [];
   let clusterStartMs = 0;
@@ -288,10 +444,11 @@ function muxWebM(
     clusterBlocks = [];
   };
 
-  for (const ch of chunks) {
+  const sorted = [...chunks].sort((a, b) => a.timestampMs - b.timestampMs || a.track - b.track);
+  for (const ch of sorted) {
     if (
       clusterBlocks.length > 0 &&
-      (ch.keyframe || ch.timestampMs - clusterStartMs >= 2000)
+      ((ch.track === 1 && ch.keyframe) || ch.timestampMs - clusterStartMs >= 2000)
     ) {
       flushCluster();
     }
@@ -300,7 +457,7 @@ function muxWebM(
     }
     const relTime = Math.max(-32768, Math.min(32767, Math.round(ch.timestampMs - clusterStartMs)));
     const header = u8([
-      0x81, // Track number 1 as VINT
+      ch.track === 2 ? 0x82 : 0x81, // Track number 1 or 2 as VINT
       (relTime >> 8) & 0xff,
       relTime & 0xff,
       ch.keyframe ? 0x80 : 0x00,
@@ -365,8 +522,9 @@ export async function exportVideoWebCodecs(options: VideoExportOptions): Promise
     endTime,
     codec = "vp9",
     bitrate = 24_000_000,
-    filename = "beast-canvas.webm",
+    filename = `beast-canvas-${Math.random().toString(36).slice(2, 8)}.webm`,
     directoryHandle,
+    audioSources = [],
     renderFrame,
     onProgress,
     signal,
@@ -388,6 +546,7 @@ export async function exportVideoWebCodecs(options: VideoExportOptions): Promise
       const buf = new Uint8Array(chunk.byteLength);
       chunk.copyTo(buf);
       muxedChunks.push({
+        track: 1,
         data: buf,
         timestampMs: Math.round(chunk.timestamp / 1000),
         keyframe: chunk.type === "key",
@@ -424,7 +583,7 @@ export async function exportVideoWebCodecs(options: VideoExportOptions): Promise
       }
 
       const t = startTime + i / fps;
-      renderFrame(t);
+      await renderFrame(t);
 
       const frame = new VideoFrame(canvas, {
         timestamp: i * frameDurationUs,
@@ -450,7 +609,16 @@ export async function exportVideoWebCodecs(options: VideoExportOptions): Promise
     }
   }
 
-  const blob = muxWebM(muxedChunks, width, height, duration * 1000, resolved.webmId);
+  const audioChunks = await encodeMixedOpusChunks(audioSources, startTime, duration);
+  const allChunks = audioChunks.length > 0 ? [...muxedChunks, ...audioChunks] : muxedChunks;
+  const blob = muxWebM(
+    allChunks,
+    width,
+    height,
+    duration * 1000,
+    resolved.webmId,
+    audioChunks.length > 0,
+  );
   const outName = filename.endsWith(".webm") ? filename : `${filename}.webm`;
   if (directoryHandle) {
     await saveBlobToDirectory(directoryHandle, outName, blob);

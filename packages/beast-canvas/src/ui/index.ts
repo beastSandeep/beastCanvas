@@ -2,6 +2,8 @@ export { AudioTrack } from "./AudioTrack";
 export { encodeGIF, exportGIFBlob, type GIFEncodeFrame, type GIFExportOptions } from "./GIFExporter";
 export {
   createStudio,
+  type StudioAudioConfig,
+  type StudioAudioInput,
   type StudioHandle,
   type StudioOptions,
   type StudioSceneEntry,
@@ -23,6 +25,7 @@ export {
   isWebCodecsSupported,
   pickExportDirectory,
   saveBlobToDirectory,
+  type AudioMixSource,
   type FrameSequenceExportOptions,
   type VideoExportOptions,
   type WebCodecType,

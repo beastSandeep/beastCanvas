@@ -30,6 +30,12 @@ export interface VideoOptions extends ShapeOptions {
   volume?: number;
   /** Playback speed multiplier. @default 1 */
   playbackRate?: number;
+  /** Horizontal timeline offset in seconds (shifts when the video starts). @default 0 */
+  offsetSeconds?: number;
+  /** Trim-in timestamp in seconds (which part of the video file starts playing). @default 0 */
+  startAt?: number;
+  /** Stereo audio pan (`-1` = full left, `0` = center, `+1` = full right). @default 0 */
+  pan?: number;
   /** Optional reactive timestamp (seconds) to scrub/sync video playback deterministically. */
   time?: SignalProp<number> | null;
   /** CORS mode used when loading string URLs. @default "anonymous" */
@@ -118,6 +124,8 @@ interface VideoGPU {
 }
 
 const videoCache = new WeakMap<GLContext, VideoGPU>();
+// Reuse decoded HTMLVideoElements across Studio seeks/scene reloads so large MP4s stay instant
+const videoElementCache = new Map<string, HTMLVideoElement>();
 
 function getVideoGPU(ctx: GLContext): VideoGPU {
   let gpu = videoCache.get(ctx);
@@ -132,6 +140,7 @@ function getVideoGPU(ctx: GLContext): VideoGPU {
     .vertexArray()
     .setAttribute(0, { buffer: vbo, size: 2 })
     .setIndexBuffer(ibo);
+  vao.unbind();
   gpu = { program: ctx.program(VIDEO_VERT, VIDEO_FRAG), vao };
   videoCache.set(ctx, gpu);
   return gpu;
@@ -172,6 +181,9 @@ export class Video extends Shape {
   muted: boolean;
   volume: number;
   playbackRate: number;
+  offsetSeconds: number;
+  startAt: number;
+  pan: number;
   crossOrigin: string | null;
 
   private activeSrc: VideoSource = null;
@@ -195,6 +207,9 @@ export class Video extends Shape {
     this.muted = options.muted ?? true;
     this.volume = options.volume ?? 1;
     this.playbackRate = options.playbackRate ?? 1;
+    this.offsetSeconds = options.offsetSeconds ?? 0;
+    this.startAt = Math.max(0, options.startAt ?? 0);
+    this.pan = options.pan ?? 0;
     this.crossOrigin = options.crossOrigin === undefined ? "anonymous" : options.crossOrigin;
     this.syncSource();
   }
@@ -276,11 +291,50 @@ export class Video extends Shape {
 
   seek(seconds: number): this {
     if (!this.el) return this;
-    const clamped = Math.max(0, this.duration > 0 ? Math.min(this.duration, seconds) : seconds);
-    if (Math.abs(this.el.currentTime - clamped) > 0.01) {
+    const adjusted = Math.max(0, this.startAt + seconds - this.offsetSeconds);
+    const clamped = this.duration > 0 ? Math.min(this.duration, adjusted) : adjusted;
+    if (Math.abs(this.el.currentTime - clamped) > 0.04) {
       this.el.currentTime = clamped;
     }
     return this;
+  }
+
+  /** Sets video audio volume (`0..1`) and syncs immediately to the underlying element. */
+  setVolume(v: number): this {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.el) this.el.volume = this.volume;
+    return this;
+  }
+
+  /** Mutes or unmutes the video's audio track. */
+  setMuted(muted: boolean): this {
+    this.muted = muted;
+    if (this.el) this.el.muted = muted;
+    return this;
+  }
+
+  /** Seeks the video and resolves once the target frame has finished decoding (for exports). */
+  seekFrame(timelineSeconds: number): Promise<void> {
+    const v = this.el;
+    if (!v) return Promise.resolve();
+    const localTime = Math.max(0, timelineSeconds - this.offsetSeconds);
+    const playableLen = Math.max(0.01, this.duration - this.startAt);
+    const rawTarget = this.startAt + localTime;
+    const target =
+      this.loop && this.duration > 0 ? this.startAt + (localTime % playableLen) : rawTarget;
+    const clamped = this.duration > 0 ? Math.min(this.duration, Math.max(0, target)) : Math.max(0, target);
+    if (Math.abs(v.currentTime - clamped) <= 0.015 && v.readyState >= 2) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, 1500);
+      v.addEventListener("seeked", done, { once: true });
+      v.currentTime = clamped;
+    });
   }
 
   /** Resolves once the video has decoded at least its first frame. */
@@ -312,10 +366,19 @@ export class Video extends Shape {
         this.loadPromise = Promise.resolve();
         return;
       }
-      video = document.createElement("video");
-      video.playsInline = true;
-      if (this.crossOrigin) video.crossOrigin = this.crossOrigin;
-      video.src = next;
+      const cached = videoElementCache.get(next);
+      if (cached) {
+        video = cached;
+      } else {
+        video = document.createElement("video");
+        video.playsInline = true;
+        video.preload = "auto";
+        if (this.crossOrigin && /^https?:\/\//i.test(next) && !next.startsWith(location.origin)) {
+          video.crossOrigin = this.crossOrigin;
+        }
+        video.src = next;
+        videoElementCache.set(next, video);
+      }
     } else {
       video = next;
     }
@@ -342,6 +405,35 @@ export class Video extends Shape {
 
     if (this.playing && this._time === null) {
       video.play().catch(() => {});
+    }
+  }
+
+  /** Routes the video & its audio cleanly for Studio timeline sync (`playing` / `currentTime`). */
+  syncWithTimeline(timelineSeconds: number, isPlaying: boolean): void {
+    const v = this.el;
+    if (!v) return;
+    const localTime = timelineSeconds - this.offsetSeconds;
+    v.muted = this.muted;
+    v.volume = Math.max(0, Math.min(1, this.volume));
+    v.playbackRate = this.playbackRate;
+
+    if (localTime < 0 || (this.duration > 0 && this.startAt + localTime > this.duration && !this.loop)) {
+      if (!v.paused) v.pause();
+      return;
+    }
+    const playableLen = Math.max(0.01, this.duration - this.startAt);
+    const rawTarget = this.startAt + localTime;
+    const target =
+      this.loop && this.duration > 0 ? this.startAt + (localTime % playableLen) : rawTarget;
+    if (Math.abs(v.currentTime - target) > (isPlaying ? 0.25 : 0.04)) {
+      v.currentTime = Math.max(0, this.duration > 0 ? Math.min(this.duration, target) : target);
+    }
+    if (isPlaying && v.paused && this._loaded) {
+      this.playing = true;
+      v.play().catch(() => {});
+    } else if (!isPlaying && !v.paused) {
+      this.playing = false;
+      v.pause();
     }
   }
 
@@ -375,6 +467,7 @@ export class Video extends Shape {
       this.texture = gl.createTexture();
       this.texOwner = ctx;
     }
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -393,6 +486,7 @@ export class Video extends Shape {
     worldOpacity = this.opacity,
   ): void {
     const hasTex = this.ensureTexture(ctx);
+    if (!hasTex && this.lineWidth <= 0) return;
     const w = this.width;
     const h = this.height;
     const mw = this.el?.videoWidth || w;
@@ -403,10 +497,8 @@ export class Video extends Shape {
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
-    if (hasTex && this.texture) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, hasTex && this.texture ? this.texture : null);
     program.setUniforms({
       uMVP: this.mvp,
       uQuadSize: [w + pad, h + pad],

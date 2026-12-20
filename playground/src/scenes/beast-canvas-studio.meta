@@ -7,8 +7,8 @@
       1080
     ],
     "range": [
-      null,
-      null
+      0.03333333333333333,
+      4.016666666666667
     ]
   },
   "preview": {
@@ -18,25 +18,34 @@
   "rendering": {
     "fps": 60,
     "scale": 1,
-    "codec": "av1",
-    "bitrateMbps": 25
+    "codec": "vp9",
+    "bitrateMbps": 10
   },
   "hud": {
-    "visible": true,
+    "visible": false,
     "grid": false,
     "safeArea": false
   },
   "webgl": {
-    "msaaSamples": 8,
+    "msaaSamples": 0,
     "depthTest": true,
     "alphaBlend": true,
     "cullFace": true
   },
+  "timeline": {
+    "zoom": 0.87,
+    "height": 294
+  },
+  "audio": {
+    "blinding lights.mp3": {
+      "volume": 0.26,
+      "muted": false,
+      "offsetSeconds": -36.03
+    }
+  },
   "scenes": {
-    "black-hole": {
-      "timeEvents": {
-        "warp-peak": 0.6006417516043814
-      }
+    "media-showcase": {
+      "timeEvents": {}
     }
   }
 }

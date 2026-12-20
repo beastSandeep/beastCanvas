@@ -187,6 +187,11 @@ export class Renderer {
 
     gl.viewport(0, 0, pw, ph);
 
+    // Clear any leftover FBO texture binding on TEXTURE0 so drawing into an FBO
+    // never triggers a GL_INVALID_OPERATION framebuffer-texture feedback loop.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
     // Ensure depthMask is true before clearing so the depth buffer actually resets
     gl.depthMask(true);
     this.ctx.clear(scene.background);

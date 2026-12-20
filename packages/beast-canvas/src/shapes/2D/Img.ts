@@ -129,6 +129,7 @@ function getImgGPU(ctx: GLContext): ImgGPU {
     .setAttribute(0, { buffer: vbo, size: 2, stride: 16, offset: 0 })
     .setAttribute(1, { buffer: vbo, size: 2, stride: 16, offset: 8 })
     .setIndexBuffer(ibo);
+  vao.unbind();
   gpu = { program: ctx.program(IMG_VERT, IMG_FRAG), vao };
   imgCache.set(ctx, gpu);
   return gpu;
@@ -345,6 +346,7 @@ export class Img extends Shape {
       this.texOwner = ctx;
     }
     const filter = this.smoothing ? gl.LINEAR : gl.NEAREST;
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -366,6 +368,7 @@ export class Img extends Shape {
     worldOpacity = this.opacity,
   ): void {
     const hasTex = this.ensureTexture(ctx);
+    if (!hasTex && this.lineWidth <= 0) return;
     const w = this.width;
     const h = this.height;
     const { program, vao } = getImgGPU(ctx);
@@ -374,10 +377,8 @@ export class Img extends Shape {
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
-    if (hasTex && this.texture) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, hasTex && this.texture ? this.texture : null);
     program.setUniforms({
       uMVP: this.mvp,
       uQuadSize: [w + pad, h + pad],

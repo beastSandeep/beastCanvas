@@ -18,6 +18,7 @@ import { Line } from "../shapes/2D/Line";
 import { Rect } from "../shapes/2D/Rect";
 import { Triangle } from "../shapes/2D/Triangle";
 import { Txt } from "../shapes/2D/Txt";
+import { Video } from "../shapes/2D/Video";
 import { Cube } from "../shapes/3D/Cube";
 import { Cylinder } from "../shapes/3D/Cylinder";
 import { Cone } from "../shapes/3D/Cone";
@@ -41,6 +42,7 @@ import {
   syncMetaToDisk,
 } from "./meta";
 import { BEAST_LOGO_DATA_URL } from "./logo";
+import { AudioTrack } from "./AudioTrack";
 import { InteractionCanvas, InteractionHandle } from "./InteractionCanvas";
 import {
   exportFramesSequence,
@@ -85,15 +87,34 @@ export interface StudioOptions extends GLContextOptions {
   debug?: boolean;
   /** Show an on-screen error overlay if a draw call crashes (defaults to `true`). */
   showDebugOverlay?: boolean;
-  /** Auto-start playback on mount (defaults to `true`). */
+  /** Auto-start playback on mount (defaults to `false`). */
   autoPlay?: boolean;
   /** Loop playback across all scenes (defaults to `true`). */
   loop?: boolean;
+  /** Optional audio track(s) displayed as waveform lanes & synced to playback. */
+  audio?: StudioAudioInput | StudioAudioInput[];
+  /** Initial audio volume in `[0..1]` when passing a single URL string (defaults to `0.85`). */
+  audioVolume?: number;
   /** Studio header title (defaults to `"Beast Canvas"`). */
   title?: string;
   /** Max seconds to dry-measure a scene generator for timeline length (defaults to `20`). */
   maxMeasureSeconds?: number;
 }
+
+export interface StudioAudioConfig {
+  /** Audio URL or pre-loaded `AudioTrack` instance. */
+  src: string | AudioTrack;
+  /** Optional display label shown on the timeline lane. */
+  name?: string;
+  /** Initial volume in `[0..1]`. @default 0.85 */
+  volume?: number;
+  /** Horizontal timeline offset in seconds (can be positive or negative). @default 0 */
+  offsetSeconds?: number;
+  /** Start muted. @default false */
+  muted?: boolean;
+}
+
+export type StudioAudioInput = string | AudioTrack | StudioAudioConfig;
 
 export interface StudioHandle {
   play(): void;
@@ -851,7 +872,7 @@ function injectStyles(): void {
     .mc-canvas-wrap canvas {
       display: block;
       max-width: 100%;
-      max-height: calc(100vh - 242px);
+      max-height: calc(100vh - var(--mc-timeline-h) - 104px);
       width: auto !important;
       height: auto !important;
       object-fit: contain;
@@ -1014,7 +1035,6 @@ function injectStyles(): void {
       display: flex;
       flex-direction: column;
       height: 100%;
-      min-width: 100%;
     }
     .mc-ruler {
       position: relative;
@@ -1361,6 +1381,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
     showDebugOverlay = true,
     autoPlay = false,
     loop: initialLoop = true,
+    audio: audioOption,
+    audioVolume = 0.85,
     title = "Beast Canvas",
     maxMeasureSeconds = 20,
     ...glOptions
@@ -1453,6 +1475,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
     for (const sc of scenes) {
       sceneMeta[sc.name] = { timeEvents: sc.tracker.exportOffsets() };
     }
+    const audioMeta: Record<string, { volume: number; muted: boolean; offsetSeconds: number }> = {};
+    for (const entry of audioEntries) {
+      audioMeta[entry.label] = {
+        volume: Number(entry.track.volume.toFixed(3)),
+        muted: entry.track.muted,
+        offsetSeconds: Number(entry.track.offsetSeconds.toFixed(2)),
+      };
+    }
     return {
       version: 1,
       shared: {
@@ -1469,6 +1499,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
       },
       hud: { visible: hudVisible, grid: hudGrid, safeArea: hudSafe },
       webgl: { msaaSamples, depthTest, alphaBlend, cullFace },
+      timeline: { zoom: Number(timelineScale.toFixed(3)), height: Math.round(timelineHeight) },
+      audio: audioMeta,
       scenes: sceneMeta,
     };
   };
@@ -1495,8 +1527,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   // --- Root Shell ---
   const host = resolveContainer(container);
+  let timelineHeight = Math.max(110, Math.min(480, savedMeta?.timeline?.height ?? 152));
   const root = document.createElement("div");
   root.className = "mc-root";
+  root.style.setProperty("--mc-timeline-h", `${timelineHeight}px`);
 
   // --- Left Icon Rail ---
   const rail = document.createElement("nav");
@@ -1779,6 +1813,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     editModeBadge.style.display = editMode ? "inline-block" : "none";
     if (editMode) {
       playing = false;
+      audioTrack?.stop();
       updateTimelineUI();
     }
     syncBezierHandles();
@@ -2518,7 +2553,29 @@ export function createStudio(options: StudioOptions): StudioHandle {
   exportBtn.className = "mc-btn";
   exportBtn.innerHTML = `${ICONS.export}<span>PNG</span>`;
 
-  tRight.append(speedSelect, fpsSelect, exportBtn);
+  const makePlaylineBtn = (label: string, title: string, onClick: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mc-stage-toggle";
+    b.textContent = label;
+    b.title = title;
+    b.onclick = onClick;
+    return b;
+  };
+  const homeFrameBtn = makePlaylineBtn("|◀ Home", "Jump to first frame (frame 0)", () => {
+    playing = false;
+    audioTrack?.stop();
+    seek(0);
+  });
+  const endFrameBtn = makePlaylineBtn("End ▶|", "Jump to last frame", () => {
+    playing = false;
+    audioTrack?.stop();
+    seek(totalDuration);
+  });
+  const fitZoomBtn = makePlaylineBtn("Fit", "Reset timeline zoom to 1.0x", () => {
+    applyTimelineScale(1);
+  });
+  tRight.append(homeFrameBtn, endFrameBtn, fitZoomBtn, speedSelect, fpsSelect, exportBtn);
   transport.append(tLeft, tCenter, tRight);
 
   // Multi-track scrollable & zoomable lanes (Motion Canvas style)
@@ -2542,6 +2599,252 @@ export function createStudio(options: StudioOptions): StudioHandle {
   thScenes.className = "mc-th-row";
   thScenes.textContent = "Scenes";
   trackHeaders.append(thRuler, thEvents, thScenes);
+
+  // --- Multi-Audio Tracks (waveform, mute, volume slider, drag-to-pan offset) ---
+  interface StudioAudioEntry {
+    track: AudioTrack;
+    label: string;
+    lane: HTMLDivElement;
+    canvas: HTMLCanvasElement;
+    clipLabel: HTMLSpanElement;
+    muteBtn: HTMLButtonElement;
+    volSlider: HTMLInputElement;
+    color: string;
+  }
+
+  const audioPalette = ["#38bdf8", "#f472b6", "#4ade80", "#fbbf24", "#a78bfa"];
+  const rawAudioInputs: StudioAudioInput[] = audioOption
+    ? Array.isArray(audioOption)
+      ? audioOption
+      : [audioOption]
+    : [];
+
+  const audioEntries: StudioAudioEntry[] = [];
+  const audioLanes: HTMLDivElement[] = [];
+
+  const drawEntryWaveform = (entry: StudioAudioEntry) => {
+    const w = Math.max(80, entry.lane.clientWidth || trackLanes.clientWidth || timelineScroll.clientWidth || 600);
+    const h = 44;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (entry.canvas.width !== Math.round(w * dpr) || entry.canvas.height !== Math.round(h * dpr)) {
+      entry.canvas.width = Math.round(w * dpr);
+      entry.canvas.height = Math.round(h * dpr);
+    }
+    const c2d = entry.canvas.getContext("2d");
+    if (!c2d) return;
+    c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c2d.clearRect(0, 0, w, h);
+
+    const { track } = entry;
+    if (!track.loaded || track.peaks.length === 0) {
+      entry.clipLabel.textContent = `${entry.label} · Loading…`;
+      return;
+    }
+
+    const offsetStr =
+      Math.abs(track.offsetSeconds) > 0.01
+        ? ` · ${track.offsetSeconds >= 0 ? "+" : ""}${track.offsetSeconds.toFixed(2)}s`
+        : "";
+    entry.clipLabel.textContent = `${entry.label} (${track.duration.toFixed(1)}s)${offsetStr}`;
+
+    const peaks = track.peaks;
+    const audioDur = Math.max(0.01, track.duration);
+    const visibleDur = Math.max(0.01, totalDuration);
+    const playedPx = Math.min(w, (currentTime / visibleDur) * w);
+    const midY = h * 0.56;
+    const maxAmp = h * 0.34 * (track.muted ? 0.4 : Math.max(0.2, track.volume));
+    const bars = Math.min(peaks.length, Math.max(60, Math.floor(w / 2.5)));
+
+    // Clip highlight region based on offsetSeconds
+    const clipStartPx = (track.offsetSeconds / visibleDur) * w;
+    const clipEndPx = ((track.offsetSeconds + audioDur) / visibleDur) * w;
+    const rx = Math.max(0, clipStartPx);
+    const rw = Math.max(0, Math.min(w, clipEndPx) - rx);
+    if (rw > 1) {
+      c2d.fillStyle = `${entry.color}18`;
+      c2d.fillRect(rx, 2, rw, h - 4);
+      c2d.fillStyle = `${entry.color}66`;
+      c2d.fillRect(rx, 2, 2, h - 4);
+    }
+
+    for (let i = 0; i < bars; i++) {
+      const px = (i / bars) * w;
+      const tSec = (i / bars) * visibleDur - track.offsetSeconds;
+      if (tSec < 0 || tSec > audioDur) continue;
+      const peakIdx = Math.min(peaks.length - 1, Math.floor((tSec / audioDur) * peaks.length));
+      const amp = Math.max(1.1, peaks[peakIdx] * maxAmp);
+      const isPlayed = px <= playedPx;
+      c2d.fillStyle = track.muted
+        ? "rgba(100,116,139,0.28)"
+        : isPlayed
+          ? entry.color
+          : `${entry.color}66`;
+      c2d.fillRect(px, midY - amp, 1.8, amp * 2);
+    }
+  };
+
+  const drawAudioWaveform = () => {
+    for (const entry of audioEntries) drawEntryWaveform(entry);
+  };
+
+  const syncSceneVideos = (timelineSec: number, isPlaying: boolean) => {
+    const walk = (node: Shape) => {
+      if (node instanceof Video) {
+        node.syncWithTimeline(timelineSec, isPlaying);
+      }
+      for (const child of node.children) walk(child);
+    };
+    for (const rootShape of scene.shapes) walk(rootShape);
+  };
+
+  const audioTrack = {
+    play(sec: number) {
+      for (const entry of audioEntries) entry.track.play(sec);
+      syncSceneVideos(sec, true);
+    },
+    stop() {
+      for (const entry of audioEntries) entry.track.stop();
+      syncSceneVideos(currentTime, false);
+    },
+  };
+
+  rawAudioInputs.forEach((input, idx) => {
+    const color = audioPalette[idx % audioPalette.length];
+    const isCfg = typeof input === "object" && input !== null && !(input instanceof AudioTrack);
+    const src = isCfg ? input.src : input;
+    const track = src instanceof AudioTrack ? src : new AudioTrack();
+    track.setVolume(isCfg ? (input.volume ?? audioVolume) : audioVolume);
+    track.offsetSeconds = isCfg ? (input.offsetSeconds ?? 0) : 0;
+    if (isCfg && input.muted) track.setMuted(true);
+
+    const fallbackName =
+      typeof src === "string"
+        ? decodeURIComponent(src.split("/").pop()?.split("?")[0] ?? `Audio ${idx + 1}`)
+        : track.name || `Audio ${idx + 1}`;
+    const label = isCfg && input.name ? input.name : fallbackName;
+
+    // Restore persisted audio state (volume, muted, offsetSeconds) from `.meta`
+    const savedAudio = savedMeta?.audio?.[label];
+    if (savedAudio) {
+      if (typeof savedAudio.volume === "number") track.setVolume(savedAudio.volume);
+      if (typeof savedAudio.muted === "boolean") track.setMuted(savedAudio.muted);
+      if (typeof savedAudio.offsetSeconds === "number") track.offsetSeconds = savedAudio.offsetSeconds;
+    }
+
+    // Header row with label, mute button, and volume slider
+    const thAudio = document.createElement("div");
+    thAudio.className = "mc-th-row";
+    thAudio.style.cssText =
+      "height:44px;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:3px 6px;";
+
+    const topRow = document.createElement("div");
+    topRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:4px;";
+    const nameEl = document.createElement("span");
+    nameEl.style.cssText = `font-size:9.5px;font-weight:700;color:${color};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;`;
+    nameEl.textContent = label;
+    nameEl.title = label;
+
+    const muteBtn = document.createElement("button");
+    muteBtn.type = "button";
+    muteBtn.textContent = "M";
+    muteBtn.title = "Mute / Unmute track";
+    muteBtn.style.cssText = `appearance:none;border:1px solid ${track.muted ? "#f87171" : "#383838"};background:#1e1e1e;color:${track.muted ? "#f87171" : "#94a3b8"};border-radius:3px;font-size:8.5px;font-weight:700;padding:0 4px;cursor:pointer;flex-shrink:0;`;
+    topRow.append(nameEl, muteBtn);
+
+    const volSlider = document.createElement("input");
+    volSlider.type = "range";
+    volSlider.min = "0";
+    volSlider.max = "100";
+    volSlider.value = String(Math.round(track.volume * 100));
+    volSlider.title = `Volume: ${Math.round(track.volume * 100)}%`;
+    volSlider.style.cssText = `width:100%;height:10px;accent-color:${color};cursor:pointer;margin:0;`;
+    thAudio.append(topRow, volSlider);
+    trackHeaders.appendChild(thAudio);
+
+    // Waveform lane with drag-to-pan offsetSeconds
+    const lane = document.createElement("div");
+    lane.className = "mc-lane";
+    lane.style.cssText =
+      "height:44px;position:relative;background:rgba(15,23,42,0.45);cursor:grab;user-select:none;";
+    lane.title = "Drag horizontally to pan/shift this audio clip in time";
+
+    const waveCanvas = document.createElement("canvas");
+    waveCanvas.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;";
+    const clipLabel = document.createElement("span");
+    clipLabel.style.cssText = `position:absolute;left:8px;top:3px;font-size:9px;font-family:'JetBrains Mono',ui-monospace,monospace;color:${color};opacity:0.85;pointer-events:none;white-space:nowrap;`;
+    lane.append(waveCanvas, clipLabel);
+
+    const entry: StudioAudioEntry = {
+      track,
+      label,
+      lane,
+      canvas: waveCanvas,
+      clipLabel,
+      muteBtn,
+      volSlider,
+      color,
+    };
+    audioEntries.push(entry);
+    audioLanes.push(lane);
+
+    muteBtn.onclick = () => {
+      const nextMuted = !track.muted;
+      track.setMuted(nextMuted);
+      muteBtn.style.color = nextMuted ? "#f87171" : "#94a3b8";
+      muteBtn.style.borderColor = nextMuted ? "#f87171" : "#383838";
+      drawEntryWaveform(entry);
+      persistMeta();
+    };
+
+    volSlider.oninput = () => {
+      const v = Number(volSlider.value) / 100;
+      track.setVolume(v);
+      volSlider.title = `Volume: ${volSlider.value}%`;
+      drawEntryWaveform(entry);
+      persistMeta();
+    };
+
+    // Horizontal drag directly on audio lane pans offsetSeconds
+    lane.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.shiftKey) return;
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startOffset = track.offsetSeconds;
+      const pxWidth = Math.max(80, lane.clientWidth || trackLanes.clientWidth || 600);
+      lane.style.cursor = "grabbing";
+      const onMove = (ev: PointerEvent) => {
+        const dtSec = ((ev.clientX - startX) / pxWidth) * totalDuration;
+        track.offsetSeconds = Number((startOffset + dtSec).toFixed(2));
+        drawEntryWaveform(entry);
+        if (playing) track.play(currentTime);
+      };
+      const onUp = () => {
+        lane.style.cursor = "grab";
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        persistMeta();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+
+    if (typeof src === "string" && src.trim()) {
+      void track
+        .loadURL(src)
+        .then(() => {
+          drawEntryWaveform(entry);
+          if (playing) track.play(currentTime);
+        })
+        .catch(() => {
+          clipLabel.textContent = `${label} · Failed to load`;
+        });
+    } else {
+      drawEntryWaveform(entry);
+    }
+  });
 
   const timelineScroll = document.createElement("div");
   timelineScroll.className = "mc-timeline-scroll";
@@ -2584,13 +2887,16 @@ export function createStudio(options: StudioOptions): StudioHandle {
   playhead.className = "mc-playhead";
   playhead.setAttribute("data-frame", "0");
 
-  trackLanes.append(ruler, eventLane, sceneLane, eventLayer, rangeBand, playhead);
+  trackLanes.append(ruler, eventLane, sceneLane, ...audioLanes, eventLayer, rangeBand, playhead);
+  drawAudioWaveform();
   timelineScroll.appendChild(trackLanes);
   tracksShell.append(trackHeaders, timelineScroll);
   timeline.append(transport, tracksShell);
 
   // Timeline zoom & loop range state (restored from `.meta`)
-  let timelineScale = 1;
+  let timelineScale = Math.max(0.25, Math.min(12, savedMeta?.timeline?.zoom ?? 1));
+  trackLanes.style.width = `${timelineScale * 100}%`;
+  zoomBadge.textContent = `${timelineScale.toFixed(1)}x`;
   let rangeStart: number | null = savedMeta?.shared?.range?.[0] ?? null;
   let rangeEnd: number | null = savedMeta?.shared?.range?.[1] ?? null;
 
@@ -2622,7 +2928,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   }
 
   function applyTimelineScale(nextScale: number, anchorClientX?: number): void {
-    const clamped = Math.max(1, Math.min(12, nextScale));
+    const clamped = Math.max(0.25, Math.min(12, nextScale));
     const rect = timelineScroll.getBoundingClientRect();
     const anchorX = anchorClientX !== undefined ? anchorClientX - rect.left : rect.width / 2;
     const prevWidth = trackLanes.offsetWidth || rect.width;
@@ -2632,9 +2938,11 @@ export function createStudio(options: StudioOptions): StudioHandle {
     trackLanes.style.width = `${timelineScale * 100}%`;
     zoomBadge.textContent = `${timelineScale.toFixed(1)}x`;
     renderRulerTicks();
+    drawAudioWaveform();
 
     const newWidth = trackLanes.offsetWidth || rect.width * timelineScale;
     timelineScroll.scrollLeft = Math.max(0, ratio * newWidth - anchorX);
+    persistMeta();
   }
 
   function refreshSceneClipsAndEvents(): void {
@@ -2693,6 +3001,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
             sc.tracker.setOffset(ev.name, nextOffset);
             recomputeTimeline();
             renderRulerTicks();
+    drawAudioWaveform();
             refreshSceneClipsAndEvents();
             updateRangeBand();
             seek(Math.min(currentTime, totalDuration));
@@ -2710,6 +3019,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
           sc.tracker.setOffset(ev.name, 0);
           recomputeTimeline();
           renderRulerTicks();
+    drawAudioWaveform();
           refreshSceneClipsAndEvents();
           updateRangeBand();
           seek(Math.min(currentTime, totalDuration));
@@ -2774,11 +3084,12 @@ export function createStudio(options: StudioOptions): StudioHandle {
     e.preventDefault();
     hSplit.classList.add("mc-dragging");
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(110, Math.min(360, window.innerHeight - ev.clientY - 24));
-      root.style.setProperty("--mc-timeline-h", `${next}px`);
+      timelineHeight = Math.max(110, Math.min(480, window.innerHeight - ev.clientY - 24));
+      root.style.setProperty("--mc-timeline-h", `${timelineHeight}px`);
     };
     const onUp = () => {
       hSplit.classList.remove("mc-dragging");
+      persistMeta();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
@@ -3313,6 +3624,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         fps = Number(pFpsSel.value) || 60;
         fpsSelect.value = String(fps);
         renderRulerTicks();
+    drawAudioWaveform();
         updateTimelineUI();
         persistMeta();
       };
@@ -3530,8 +3842,19 @@ export function createStudio(options: StudioOptions): StudioHandle {
       statusEl.className = "mc-muted";
       statusEl.textContent = renderStatusText;
 
-      const renderFrameForExport = (t: number) => {
+      const renderFrameForExport = async (t: number) => {
         seek(t, true);
+        // Wait for any embedded Video shapes to finish decoding their target frame
+        const videos: Video[] = [];
+        const walkVideos = (node: Shape) => {
+          if (node instanceof Video) videos.push(node);
+          for (const child of node.children) walkVideos(child);
+        };
+        for (const rootShape of scene.shapes) walkVideos(rootShape);
+        if (videos.length > 0) {
+          await Promise.all(videos.map((v) => v.seekFrame(t)));
+          renderCurrent();
+        }
         // Ensure GPU finishes rasterizing before WebCodecs / toBlob reads pixels
         ctx.gl.finish();
       };
@@ -3597,6 +3920,19 @@ export function createStudio(options: StudioOptions): StudioHandle {
             });
             renderStatusText = `Saved ${count} PNG frames to "${exportDirHandle.name}".`;
           } else {
+            const audioSources = audioEntries
+              .map((e) => {
+                const buffer = e.track.getAudioBuffer();
+                if (!buffer) return null;
+                return {
+                  buffer,
+                  volume: e.track.volume,
+                  offsetSeconds: e.track.offsetSeconds,
+                  muted: e.track.muted,
+                };
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null);
+
             await exportVideoWebCodecs({
               canvas: canvasEl,
               fps: renderFps,
@@ -3604,8 +3940,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
               endTime: rEndSec,
               codec: exportCodec,
               bitrate: exportBitrateMbps * 1_000_000,
-              filename: `${title.toLowerCase().replace(/\s+/g, "-")}-${exportCodec}.webm`,
+              filename: `${title.toLowerCase().replace(/\s+/g, "-")}-${exportCodec}-${Math.random().toString(36).slice(2, 8)}.webm`,
               directoryHandle: exportDirHandle,
+              audioSources,
               signal: renderAbort.signal,
               renderFrame: renderFrameForExport,
               onProgress: (frame, total) => {
@@ -3747,6 +4084,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
           }
           recomputeTimeline();
           renderRulerTicks();
+    drawAudioWaveform();
           refreshSceneClipsAndEvents();
           persistMeta();
           renderDrawer();
@@ -4740,6 +5078,54 @@ export function createStudio(options: StudioOptions): StudioHandle {
           ),
         );
       }
+      if (s instanceof Video) {
+        const muteRow = document.createElement("div");
+        muteRow.className = "mc-row";
+        const mLbl = document.createElement("span");
+        mLbl.className = "mc-label";
+        mLbl.textContent = "Mute Audio";
+        const mCb = document.createElement("input");
+        mCb.type = "checkbox";
+        mCb.checked = s.muted;
+        mCb.style.justifySelf = "start";
+        mCb.onchange = () => {
+          s.setMuted(mCb.checked);
+          renderCurrent();
+        };
+        muteRow.append(mLbl, mCb);
+
+        const volRow = document.createElement("div");
+        volRow.className = "mc-row";
+        const vLbl = document.createElement("span");
+        vLbl.className = "mc-label";
+        vLbl.textContent = "Volume";
+        const vSlider = document.createElement("input");
+        vSlider.type = "range";
+        vSlider.min = "0";
+        vSlider.max = "100";
+        vSlider.value = String(Math.round(s.volume * 100));
+        vSlider.style.cssText = "width:100%;accent-color:#f472b6;cursor:pointer;";
+        vSlider.oninput = () => {
+          s.setVolume(Number(vSlider.value) / 100);
+        };
+        volRow.append(vLbl, vSlider);
+
+        drawerBody.append(
+          muteRow,
+          volRow,
+          makeNumberRow(
+            "Offset (s)",
+            () => s.offsetSeconds,
+            (v) => {
+              s.offsetSeconds = Number(v.toFixed(2));
+              s.syncWithTimeline(currentTime, playing);
+            },
+            0.05,
+            -600,
+            600,
+          ),
+        );
+      }
       if (s instanceof Light) {
         const kindRow = document.createElement("div");
         kindRow.className = "mc-row";
@@ -5172,6 +5558,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
       ? (scene.shapes.find((s) => s.name === prevSelectedName) ?? null)
       : null;
     stageSceneBadge.textContent = target.name;
+    // Repaint once media elements finish decoding while Studio is paused on frame 0
+    for (const rootShape of scene.shapes) {
+      if (rootShape instanceof Video && !rootShape.loaded) {
+        void rootShape.whenLoaded().then(() => {
+          if (!playing) renderCurrent();
+        });
+      }
+    }
     syncBezierHandles();
     if (rebuildUI && drawerOpen) renderDrawer();
   }
@@ -5200,6 +5594,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
     if (!exporting) {
       for (const fn of valueUpdaters) fn();
       updateTimelineUI();
+      drawAudioWaveform();
+      if (playing) audioTrack?.play(clamped);
+      else audioTrack?.stop();
     }
     renderCurrent();
   }
@@ -5217,6 +5614,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       }
       nextTime = maxBound;
       playing = false;
+      audioTrack?.stop();
     }
 
     const nextIdx = findSceneIndex(nextTime);
@@ -5232,6 +5630,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
     tracker.advance(dt);
     for (const fn of valueUpdaters) fn();
     updateTimelineUI();
+    drawAudioWaveform();
+    syncSceneVideos(currentTime, playing);
     renderCurrent();
   }
 
@@ -5271,7 +5671,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
   playBtn.onclick = () => {
     playing = !playing;
     if (playing && currentTime >= totalDuration) seek(0);
+    if (playing) audioTrack?.play(currentTime);
+    else audioTrack?.stop();
     updateTimelineUI();
+    drawAudioWaveform();
     if (!playing) {
       // Re-render immediately at full quality (Gaussian bloom/blur) when paused
       renderCurrent();
@@ -5280,14 +5683,17 @@ export function createStudio(options: StudioOptions): StudioHandle {
   startBtn.onclick = () => seek(0);
   endBtn.onclick = () => {
     playing = false;
+    audioTrack?.stop();
     seek(totalDuration);
   };
   prevBtn.onclick = () => {
     playing = false;
+    audioTrack?.stop();
     seek(currentTime - 1 / fps);
   };
   nextBtn.onclick = () => {
     playing = false;
+    audioTrack?.stop();
     seek(currentTime + 1 / fps);
   };
   loopBtn.onclick = () => {
@@ -5301,6 +5707,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     fps = Number(fpsSelect.value) || 60;
     if (activeTab === "video" && drawerOpen) drawerSub.textContent = `${fps} fps`;
     renderRulerTicks();
+    drawAudioWaveform();
     updateTimelineUI();
   };
 
@@ -5564,6 +5971,37 @@ export function createStudio(options: StudioOptions): StudioHandle {
       renderer.alphaBlend = alphaBlend;
       renderer.cullFace = cullFace;
     }
+    if (diskMeta.timeline) {
+      if (diskMeta.timeline.zoom !== undefined) {
+        timelineScale = Math.max(0.25, Math.min(12, diskMeta.timeline.zoom));
+        trackLanes.style.width = `${timelineScale * 100}%`;
+        zoomBadge.textContent = `${timelineScale.toFixed(1)}x`;
+      }
+      if (typeof diskMeta.timeline.height === "number") {
+        timelineHeight = Math.max(110, Math.min(480, diskMeta.timeline.height));
+        root.style.setProperty("--mc-timeline-h", `${timelineHeight}px`);
+      }
+    }
+    if (diskMeta.audio) {
+      for (const entry of audioEntries) {
+        const saved = diskMeta.audio[entry.label];
+        if (!saved) continue;
+        if (typeof saved.volume === "number") {
+          entry.track.setVolume(saved.volume);
+          entry.volSlider.value = String(Math.round(saved.volume * 100));
+          entry.volSlider.title = `Volume: ${entry.volSlider.value}%`;
+        }
+        if (typeof saved.muted === "boolean") {
+          entry.track.setMuted(saved.muted);
+          entry.muteBtn.style.color = saved.muted ? "#f87171" : "#94a3b8";
+          entry.muteBtn.style.borderColor = saved.muted ? "#f87171" : "#383838";
+        }
+        if (typeof saved.offsetSeconds === "number") {
+          entry.track.offsetSeconds = saved.offsetSeconds;
+        }
+        drawEntryWaveform(entry);
+      }
+    }
     if (diskMeta.scenes) {
       for (const sc of scenes) {
         const evs = diskMeta.scenes[sc.name]?.timeEvents;
@@ -5574,6 +6012,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     }
     recomputeTimeline();
     renderRulerTicks();
+    drawAudioWaveform();
     refreshSceneClipsAndEvents();
     if (drawerOpen) renderDrawer();
     seek(Math.min(currentTime, totalDuration));
@@ -5582,10 +6021,12 @@ export function createStudio(options: StudioOptions): StudioHandle {
   return {
     play() {
       playing = true;
+      audioTrack?.play(currentTime);
       updateTimelineUI();
     },
     pause() {
       playing = false;
+      audioTrack?.stop();
       updateTimelineUI();
     },
     restart() {
@@ -5594,6 +6035,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     seek,
     destroy() {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      audioTrack?.stop();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);

@@ -25,6 +25,11 @@ export class AudioTrack {
     return this.buffer !== null;
   }
 
+  /** Returns the decoded `AudioBuffer` for offline WebM/Opus export mixing. */
+  getAudioBuffer(): AudioBuffer | null {
+    return this.buffer;
+  }
+
   private ensureContext(): AudioContext {
     if (!this.ctx) {
       const AC =

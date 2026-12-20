@@ -811,7 +811,7 @@ const clip = new Video({
 });</code></pre></div>
 
 <h2>Video</h2>
-<p>Streams HTML5 <code>&lt;video&gt;</code> frames directly into a WebGL2 texture. Methods: <code>play()</code>, <code>pause()</code>, <code>seek(seconds)</code>, <code>whenLoaded()</code>. Options: <code>playing</code>, <code>loop</code>, <code>muted</code>, <code>volume</code>, <code>playbackRate</code>, <code>time</code> (reactive scrubber), <code>fit</code>, <code>radius</code>.</p>
+<p>Streams HTML5 <code>&lt;video&gt;</code> frames directly into a WebGL2 texture (cached by URL across seeks). Methods: <code>play()</code>, <code>pause()</code>, <code>seek(seconds)</code>, <code>seekFrame(timelineSeconds)</code>, <code>setVolume(v)</code>, <code>setMuted(muted)</code>, <code>whenLoaded()</code>. Options: <code>playing</code>, <code>loop</code>, <code>muted</code>, <code>volume</code>, <code>playbackRate</code>, <code>startAt</code> (trim-in inside the video file), <code>offsetSeconds</code> (timeline start delay), <code>time</code>, <code>fit</code>, <code>radius</code>.</p>
 `,
   },
 
@@ -1010,7 +1010,7 @@ const bg = new Rect({
 <ul>
   <li><strong>Canvas 1 (<code>webgl2</code>)</strong> — purely draws your scene. PNG, video, and GIF exports capture directly from this canvas with zero gizmos or selection outlines.</li>
   <li><strong>Canvas 2 (<code>bitmaprenderer</code>)</strong> — layered on top via <code>InteractionCanvas</code>. Draws projected <code>BBox</code> outlines, Bezier handles, axis guides, and transform gizmos offscreen and swaps atomically with <code>transferFromImageBitmap()</code>.</li>
-  <li><strong>Paused on Load</strong> — Studio defaults to <code>autoPlay: false</code> so reloading never wastes GPU frames; pass <code>autoPlay: true</code> to start playing immediately.</li>
+  <li><strong>Persisted Studio Layout</strong> — <code>timeline.zoom</code>, <code>timeline.height</code> (<code>110px–480px</code>), and per-track audio settings (<code>volume</code>, <code>muted</code>, <code>offsetSeconds</code>) auto-save to <code>.meta</code> (<code>localStorage</code> + Vite disk sync).</li>
 </ul>
 
 <h2>Essential Studio Shortcuts</h2>
@@ -1022,6 +1022,8 @@ const bg = new Rect({
     <tr><td>Hold <code>X</code> / <code>Y</code> / <code>Z</code></td><td>Lock Edit Mode move, rotate, or scale to one axis</td></tr>
     <tr><td><code>Delete</code> / <code>Backspace</code></td><td>Remove the selected shape</td></tr>
     <tr><td><code>Wheel</code> / <code>Alt+Drag</code></td><td>Zoom / Pan viewport (double-click to reset)</td></tr>
+    <tr><td><code>Wheel</code> on timeline</td><td>Zoom timeline from <code>0.25×</code> to <code>12×</code> (shrinks/expands scenes &amp; audio)</td></tr>
+    <tr><td>Drag audio waveform</td><td>Pan/shift audio clip offset horizontally in time</td></tr>
     <tr><td>Drag number fields</td><td>Horizontal scrub (<code>Shift</code> 0.1×, <code>Alt</code> 10×)</td></tr>
   </tbody>
 </table></div>
@@ -1036,9 +1038,10 @@ const bg = new Rect({
 <ul>
   <li><strong>Resolution Multiplier</strong> — export at <code>0.5×</code>, <code>1×</code>, <code>2×</code>, or <code>4×</code> directly from the Render panel.</li>
   <li><strong>PNG Sequence</strong> — writes crisp <code>frame0001.png</code>, <code>frame0002.png</code>… directly to disk via File System Access API.</li>
-  <li><strong>WebCodecs Video</strong> — encodes VP9/WebM cleanly with configurable bitrate (default 24 Mbps).</li>
+  <li><strong>WebCodecs Video + Opus Audio</strong> — encodes VP9/AV1/VP8 cleanly with configurable bitrate (default 24 Mbps), mixes all unmuted timeline <code>AudioTrack</code>s via <code>OfflineAudioContext</code> → Opus Track 2 (<code>A_OPUS</code>), and awaits async <code>Video.seekFrame()</code> decoding for every frame.</li>
   <li><strong>GIF89a</strong> — pure TypeScript LZW encoder via <code>encodeGIF()</code> / <code>exportGIFBlob()</code>.</li>
-  <li><strong>Audio Sync</strong> — load music or voiceover with <code>AudioTrack</code> to visualize waveform peaks on the timeline.</li>
+  <li><strong>Audio Sync</strong> — pass <code>audio</code> (single URL/track or an array of <code>{ src, name, volume, offsetSeconds, muted }</code>) to <code>createStudio()</code> for color-coded timeline waveform lanes, drag-to-pan timing, per-track volume sliders, mute toggles, and synced play/pause/seek.</li>
+  <li><strong>Unique Export Filenames</strong> — exported <code>.webm</code> videos automatically append a random 6-character suffix so repeated renders never overwrite each other.</li>
 </ul>
 `,
   },

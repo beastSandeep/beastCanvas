@@ -61,12 +61,16 @@ const clip = new Video({
   src: "/demo.mp4",
   width: 640,
   radius: 16,
+  startAt: 10,       // start playback at 0:10 inside the video file
+  offsetSeconds: 0,  // appear at timeline 0.0s
+  volume: 0.7,
+  muted: false,
   loop: true,
-  muted: true,
-  time: () => t(), // deterministic timeline scrubbing
 });
 scene.add(clip);
 ```
 
-Methods: `play()`, `pause()`, `seek(seconds)`, `whenLoaded()`.
-Options: `src`, `width`, `height`, `radius`, `fit`, `playing`, `loop`, `muted`, `volume`, `playbackRate`, `time`, `crossOrigin`.
+Methods: `play()`, `pause()`, `seek(seconds)`, `seekFrame(timelineSeconds)` (async, used automatically by Studio during export for frame-exact decoding), `setVolume(v)`, `setMuted(muted)`, `whenLoaded()`.
+Options: `src`, `width`, `height`, `radius`, `fit`, `playing`, `loop`, `muted`, `volume`, `playbackRate`, `startAt`, `offsetSeconds`, `time`, `crossOrigin`.
+
+Decoded `<video>` elements are cached by URL across seeks and scene reloads so large MP4 files stay responsive.

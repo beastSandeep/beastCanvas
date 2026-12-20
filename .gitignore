@@ -25,3 +25,8 @@ Thumbs.db
 
 # TypeScript
 *.tsbuildinfo
+
+**/**.mp4
+**/**.png
+**/**.jpg
+**/**.mp3

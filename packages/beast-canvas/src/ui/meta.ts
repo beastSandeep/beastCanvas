@@ -14,6 +14,12 @@ export interface SceneMetaData {
   timeEvents: Record<string, number>;
 }
 
+export interface AudioTrackMetaData {
+  volume: number;
+  muted: boolean;
+  offsetSeconds: number;
+}
+
 export interface StudioMetaData {
   version: number;
   shared: {
@@ -42,6 +48,11 @@ export interface StudioMetaData {
     alphaBlend: boolean;
     cullFace: boolean;
   };
+  timeline?: {
+    zoom: number;
+    height?: number;
+  };
+  audio?: Record<string, AudioTrackMetaData>;
   scenes: Record<string, SceneMetaData>;
 }
 
@@ -82,6 +93,11 @@ export function createDefaultMeta(
       alphaBlend: true,
       cullFace: false,
     },
+    timeline: {
+      zoom: 1,
+      height: 152,
+    },
+    audio: {},
     scenes: {},
   };
 }
