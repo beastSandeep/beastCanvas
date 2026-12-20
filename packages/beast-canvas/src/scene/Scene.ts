@@ -10,9 +10,9 @@ export class Scene {
     return this;
   }
 
-  remove(shape: Shape): this {
-    const idx = this.shapes.indexOf(shape);
-    if (idx !== -1) this.shapes.splice(idx, 1);
-    return this;
-  }
+  // remove(shape: Shape): this {
+  //   const idx = this.shapes.indexOf(shape);
+  //   if (idx !== -1) this.shapes.splice(idx, 1);
+  //   return this;
+  // }
 }

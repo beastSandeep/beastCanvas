@@ -1,5 +1,5 @@
 import { GLBuffer } from "../buffer/GLBuffer";
-import { Program } from "../shader/Program";
+import { Program } from "./Program";
 import { BufferTarget, BufferUsage, Color } from "../types";
 import { parseColor } from "../utils";
 
@@ -70,10 +70,13 @@ export class GLContext {
   /** Resizes both the GPU backing store (scaled by DPR) and CSS layout size. */
   resize(width: number, height: number, dpr = this.dpr): void {
     this.dpr = dpr;
+
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
+
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${height}px`;
+
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
 
@@ -95,11 +98,14 @@ export class GLContext {
     }
   }
 
+  //BufferTarget = "vertex" | "index" | "uniform"
+  //BufferUsage = "static" | "dynamic" | "stream"
   buffer(target: BufferTarget, data?: BufferSource, usage: BufferUsage = "static"): GLBuffer {
     const buf = new GLBuffer(this, target);
     if (data) buf.setData(data, usage);
     return buf;
   }
+
   program(vertexSource: string, fragmentSource: string): Program {
     return new Program(this, vertexSource, fragmentSource);
   }

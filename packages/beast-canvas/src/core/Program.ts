@@ -98,6 +98,7 @@ export class Program {
     return this;
   }
 
+  // {uColor : [1,1,1], uTime:10}
   setUniforms(values: Record<string, UniformValue>): this {
     for (const [name, value] of Object.entries(values)) {
       this.setUniform(name, value);
@@ -105,9 +106,9 @@ export class Program {
     return this;
   }
 
-  dispose(): void {
-    this.ctx.gl.deleteProgram(this.handle);
-  }
+  // dispose(): void {
+  //   this.ctx.gl.deleteProgram(this.handle);
+  // }
 
   private compileShader(type: GLenum, source: string): WebGLShader {
     const gl = this.ctx.gl;

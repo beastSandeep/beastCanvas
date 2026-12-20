@@ -41,14 +41,14 @@ export class GLBuffer {
     this.byteLength = data.byteLength;
   }
 
-  /** Updates a slice of an already-allocated GPU buffer without reallocating VRAM. */
-  setSubData(data: BufferSource, dstByteOffset = 0): void {
-    this.bind();
-    this.ctx.gl.bufferSubData(this.glTarget, dstByteOffset, data);
-  }
+  // /** Updates a slice of an already-allocated GPU buffer without reallocating VRAM. */
+  // setSubData(data: BufferSource, dstByteOffset = 0): void {
+  //   this.bind();
+  //   this.ctx.gl.bufferSubData(this.glTarget, dstByteOffset, data);
+  // }
 
-  /** Explicitly frees GPU VRAM (JS GC does not release WebGLBuffer memory). */
-  dispose(): void {
-    this.ctx.gl.deleteBuffer(this.handle);
-  }
+  // /** Explicitly frees GPU VRAM (JS GC does not release WebGLBuffer memory). */
+  // dispose(): void {
+  //   this.ctx.gl.deleteBuffer(this.handle);
+  // }
 }
