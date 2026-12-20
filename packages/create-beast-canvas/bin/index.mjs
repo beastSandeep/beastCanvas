@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CYAN = "\x1b[36m";
 const GREEN = "\x1b[32m";
@@ -334,6 +337,11 @@ async function main() {
   const chosen = TEMPLATES[templateKey];
 
   fs.mkdirSync(path.join(root, "src", "scenes"), { recursive: true });
+  const logoSrc = path.join(__dirname, "..", "assets", "logo.jpg");
+  if (fs.existsSync(logoSrc)) {
+    fs.mkdirSync(path.join(root, "public"), { recursive: true });
+    fs.copyFileSync(logoSrc, path.join(root, "public", "logo.jpg"));
+  }
 
   fs.writeFileSync(
     path.join(root, "package.json"),
@@ -350,7 +358,7 @@ async function main() {
           preview: "vite preview",
         },
         dependencies: {
-          "beast-canvas": "^0.2.0",
+          "beast-canvas": "^0.2.1",
         },
         devDependencies: {
           typescript: "^5.6.0",
@@ -409,6 +417,7 @@ export default defineConfig({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/jpeg" href="/logo.jpg" />
     <title>${pkgName} — Beast Canvas Studio</title>
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141414; }

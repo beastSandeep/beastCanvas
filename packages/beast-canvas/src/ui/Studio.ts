@@ -39,6 +39,7 @@ import {
   StudioMetaData,
   syncMetaToDisk,
 } from "./meta";
+import { BEAST_LOGO_DATA_URL } from "./logo";
 import {
   exportFramesSequence,
   exportVideoWebCodecs,
@@ -1531,7 +1532,15 @@ export function createStudio(options: StudioOptions): StudioHandle {
   const stageDot = document.createElement("span");
   stageDot.style.display = "inline-flex";
   stageDot.style.alignItems = "center";
-  stageDot.innerHTML = `<img src="/logo.jpg" width="20" height="20" alt="Beast Canvas" style="border-radius:4px;display:block;object-fit:cover;" />`;
+  stageDot.innerHTML = `<img src="${BEAST_LOGO_DATA_URL}" width="20" height="20" alt="Beast Canvas" style="border-radius:4px;display:block;object-fit:cover;" />`;
+  // Ensure every consumer app gets the Beast Canvas favicon automatically if none is set
+  if (!document.querySelector('link[rel="icon"]')) {
+    const iconLink = document.createElement("link");
+    iconLink.rel = "icon";
+    iconLink.type = "image/jpeg";
+    iconLink.href = BEAST_LOGO_DATA_URL;
+    document.head.appendChild(iconLink);
+  }
   const stageBrand = document.createElement("span");
   stageBrand.textContent = title;
   const stageSceneBadge = document.createElement("span");

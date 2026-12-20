@@ -1,6 +1,6 @@
 {
   "name": "create-beast-canvas",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Scaffold a new Beast Canvas WebGL2 animation project in seconds (npm create beast-canvas@latest)",
   "type": "module",
   "author": "Sandeep Singh",
@@ -10,6 +10,7 @@
   },
   "files": [
     "bin",
+    "assets",
     "README.md"
   ],
   "keywords": [
