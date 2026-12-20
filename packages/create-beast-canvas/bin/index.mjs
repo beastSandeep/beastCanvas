@@ -264,7 +264,7 @@ function parseArgs(argv) {
 ${BOLD}${CYAN}create-beast-canvas${RESET} — Scaffold a Beast Canvas WebGL2 project
 
 ${BOLD}Usage:${RESET}
-  npm create @beast-canvas@latest [project-name] [options]
+  npm create beast-canvas@latest [project-name] [options]
 
 ${BOLD}Options:${RESET}
   -t, --template <name>   Template: starter | 3d | math

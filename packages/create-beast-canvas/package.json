@@ -1,12 +1,12 @@
 {
-  "name": "@beast-canvas/create",
+  "name": "create-beast-canvas",
   "version": "0.2.0",
-  "description": "Scaffold a new Beast Canvas WebGL2 animation project in seconds (npm create @beast-canvas@latest)",
+  "description": "Scaffold a new Beast Canvas WebGL2 animation project in seconds (npm create beast-canvas@latest)",
   "type": "module",
   "author": "Sandeep Singh",
   "license": "MIT",
   "bin": {
-    "create-beast-canvas": "./bin/index.mjs"
+    "create-beast-canvas": "bin/index.mjs"
   },
   "files": [
     "bin",

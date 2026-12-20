@@ -1,9 +1,9 @@
-# `@beast-canvas/create`
+# `create-beast-canvas`
 
 Official project scaffolder for **Beast Canvas** — create a ready-to-run WebGL2 code-to-animation Studio project in seconds.
 
 ```bash
-npm create @beast-canvas@latest my-video
+npm create beast-canvas@latest my-video
 ```
 
 ## Templates
@@ -15,5 +15,5 @@ npm create @beast-canvas@latest my-video
 ## Flags
 
 ```bash
-npm create @beast-canvas@latest my-video --template 3d --yes
+npm create beast-canvas@latest my-video --template 3d --yes
 ```
