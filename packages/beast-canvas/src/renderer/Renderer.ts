@@ -1,58 +1,455 @@
+import { Debug } from "../core/Debug";
+import { Color, SolidColorInput } from "../core/Color";
+import { Framebuffer } from "../core/Framebuffer";
 import { GLContext } from "../core/GLContext";
+import { Matrix4 } from "../core/math/Matrix";
 import { Scene } from "../scene/Scene";
+import { Group } from "../shapes/Group";
+import { Light } from "../shapes/Light";
 import { Shape } from "../shapes/Shape";
 import { Camera } from "./Camera";
+import { runCustomShader } from "./CustomShader";
+import { MAX_SCENE_LIGHTS, setActiveSceneLights, ViewMode } from "./Lighting";
+import { PostProcess } from "./PostProcess";
 
+export interface RendererOptions {
+  /** Pass `true` to enable built-in debugging, or supply a configured `Debug` instance. */
+  debug?: boolean | Debug;
+  /** Show an on-screen error banner when `debug` is enabled and a draw fails. */
+  showDebugOverlay?: boolean;
+  /**
+   * Offscreen MSAA Framebuffer sample count (`0` = direct screen render, `2`/`4`/`8` = MSAA FBO).
+   * Automatically clamped to the GPU's `gl.MAX_SAMPLES`.
+   */
+  msaaSamples?: number;
+  /** Enable `gl.DEPTH_TEST` (defaults to `true`). */
+  depthTest?: boolean;
+  /** Enable `gl.BLEND` alpha blending (defaults to `true`). */
+  alphaBlend?: boolean;
+  /** Enable `gl.CULL_FACE` backface culling (defaults to `false`). */
+  cullFace?: boolean;
+}
+
+interface RenderItem {
+  shape: Shape;
+  worldMatrix: Matrix4;
+  worldOpacity: number;
+  viewZ: number;
+  opaque: boolean;
+}
+
+/**
+ * Traverses the scene graph (including nested `Group` hierarchies), sorts opaque
+ * and transparent shapes, and renders them through `GLContext`.
+ *
+ * Optionally renders into a hardware-multisampled offscreen `Framebuffer` (FBO)
+ * and resolves to the screen via `blitFramebuffer` for crisp anti-aliasing.
+ */
 export class Renderer {
+  /** Built-in runtime debugger (enable via `new Renderer(ctx, { debug: true })`). */
+  readonly debug: Debug;
+
+  /** WebGL2 fullscreen post-processing effects (bloom, grain, glitch, vignette, blur, chromatic). */
+  readonly effects = new PostProcess();
+
+  /** Hardware maximum MSAA samples reported by WebGL2 (`gl.MAX_SAMPLES`). */
+  readonly maxSamples: number;
+
+  /** Enable/disable `gl.DEPTH_TEST` for 3D occlusion. */
+  depthTest: boolean;
+  /** Enable/disable `gl.BLEND` alpha compositing. */
+  alphaBlend: boolean;
+  /** Enable/disable `gl.CULL_FACE` backface culling (defaults to `false`). */
+  cullFace: boolean;
+  /** 3D visualization mode (`"solid"`, `"wireframe"`, `"vertex"`, `"normals"`). */
+  viewMode: ViewMode = "solid";
+
+  private lightPositions = new Float32Array(MAX_SCENE_LIGHTS * 3);
+  private lightColors = new Float32Array(MAX_SCENE_LIGHTS * 3);
+  private lightIntensities = new Float32Array(MAX_SCENE_LIGHTS);
+  private lightRadii = new Float32Array(MAX_SCENE_LIGHTS);
+
+  private _msaaSamples: number;
+  private fbo: Framebuffer | null = null;
+  private resolveFbo: Framebuffer | null = null;
+  private shapeFbo: Framebuffer | null = null;
+  private maskFbo: Framebuffer | null = null;
+
   constructor(
     private ctx: GLContext,
-    // options: RendererOptions = {},
-  ) {}
+    options: RendererOptions = {},
+  ) {
+    this.debug =
+      options.debug instanceof Debug
+        ? options.debug
+        : new Debug({
+            enabled: options.debug ?? false,
+            showOverlay: options.showDebugOverlay ?? false,
+          });
 
-  render(scene: Scene, camera = new Camera()): void {
+    const rawMax = ctx.gl.getParameter(ctx.gl.MAX_SAMPLES);
+    this.maxSamples = typeof rawMax === "number" ? rawMax : 0;
+    this._msaaSamples = Math.max(0, Math.min(this.maxSamples, Math.round(options.msaaSamples ?? 0)));
+    this.depthTest = options.depthTest ?? true;
+    this.alphaBlend = options.alphaBlend ?? true;
+    this.cullFace = options.cullFace ?? false;
+  }
+
+  /** Active MSAA sample count (`0` means direct screen render without FBO). */
+  get msaaSamples(): number {
+    return this._msaaSamples;
+  }
+
+  set msaaSamples(samples: number) {
+    const clamped = Math.max(0, Math.min(this.maxSamples, Math.round(samples)));
+    if (clamped === this._msaaSamples) return;
+    this._msaaSamples = clamped;
+    if (clamped === 0 && this.fbo) {
+      this.fbo.dispose();
+      this.fbo = null;
+    }
+  }
+
+  /** Releases any internal offscreen FBO resources. */
+  dispose(): void {
+    this.fbo?.dispose();
+    this.fbo = null;
+    this.resolveFbo?.dispose();
+    this.resolveFbo = null;
+    this.shapeFbo?.dispose();
+    this.shapeFbo = null;
+    this.maskFbo?.dispose();
+    this.maskFbo = null;
+  }
+
+  /**
+   * Renders a `Scene` from the perspective of `camera`.
+   * - `highQuality = true` (default): full smooth Gaussian bloom/blur (used when paused / exporting).
+   * - `highQuality = false`: skips heavy multi-tap bloom/blur for silky 60fps playback.
+   */
+  render(
+    scene: Scene,
+    camera = new Camera(),
+    timeSeconds = performance.now() / 1000,
+    highQuality = true,
+  ): void {
+    if (this.ctx.isContextLost) {
+      this.debug.warn("Skipping frame: WebGL2 context is lost");
+      return;
+    }
+
     const gl = this.ctx.gl;
-    gl.viewport(0, 0, this.ctx.pixelWidth, this.ctx.pixelHeight);
+    this.debug.beginFrame();
+
+    const pw = this.ctx.pixelWidth;
+    const ph = this.ctx.pixelHeight;
+    const useEffects = this.effects.hasActiveEffects();
+    const needsResolveFbo = useEffects || this._msaaSamples > 0;
+
+    // Bind offscreen MSAA FBO when `msaaSamples > 0`, or single-sample texture FBO for post-process
+    let useMsaaFbo = false;
+    let useResolveFbo = false;
+
+    if (needsResolveFbo) {
+      if (!this.resolveFbo) {
+        this.resolveFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+      }
+      useResolveFbo = this.resolveFbo.resize(pw, ph, 0);
+    }
+
+    if (this._msaaSamples > 0) {
+      if (!this.fbo) {
+        this.fbo = new Framebuffer(this.ctx, {
+          width: pw,
+          height: ph,
+          samples: this._msaaSamples,
+          depth: true,
+        });
+      }
+      useMsaaFbo = this.fbo.resize(pw, ph, this._msaaSamples);
+      if (useMsaaFbo) {
+        this.fbo.bind();
+      }
+    } else if (useResolveFbo && this.resolveFbo) {
+      this.resolveFbo.bind();
+    }
+
+    gl.viewport(0, 0, pw, ph);
 
     // Ensure depthMask is true before clearing so the depth buffer actually resets
     gl.depthMask(true);
     this.ctx.clear(scene.background);
 
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const applyPipelineState = () => {
+      if (this.depthTest) {
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+      } else {
+        gl.disable(gl.DEPTH_TEST);
+      }
+      if (this.alphaBlend) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      } else {
+        gl.disable(gl.BLEND);
+      }
+      if (this.cullFace) {
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+      } else {
+        gl.disable(gl.CULL_FACE);
+      }
+    };
+    applyPipelineState();
 
     const view = camera.getViewMatrix();
     const viewProj = camera.getViewProjection(this.ctx.width, this.ctx.height);
     const ve = view.elements;
 
-    const entries = scene.shapes
-      .filter((s) => s.visible && s.opacity > 0)
-      .map((shape: Shape) => {
-        const modelMatrix = shape.transform.getMatrix();
-        const me = modelMatrix.elements;
+    // Step 1: Recursively collect visible shapes and compute world transforms/opacities
+    const items: RenderItem[] = [];
+    const collect = (shape: Shape, parentMatrix: Matrix4 | null, parentOpacity: number): void => {
+      const worldOpacity = parentOpacity * shape.opacity;
+      const isVisible = shape.visible && worldOpacity > 0;
+      this.debug.recordShape(isVisible);
+      if (!isVisible) return;
+
+      shape.syncReactiveProps();
+      const local = shape.getMatrix();
+      // Copy matrix per node so sibling transforms never overwrite each other
+      const worldMatrix = parentMatrix ? new Matrix4(parentMatrix).multiply(local) : new Matrix4(local);
+
+      if (!(shape instanceof Group)) {
+        const me = worldMatrix.elements;
         // View-space Z of shape origin (more negative = farther from camera)
         const viewZ = ve[2] * me[12] + ve[6] * me[13] + ve[10] * me[14] + ve[14];
-        return { shape, modelMatrix, viewZ, opaque: shape.isOpaque() };
-      });
-
-    // Pass 1: Opaque 3D meshes (e.g. Cube) write depth so front faces occlude back faces
-    gl.depthMask(true);
-    for (const entry of entries) {
-      if (entry.opaque) {
-        entry.shape.draw(this.ctx, entry.modelMatrix, viewProj);
+        items.push({
+          shape,
+          worldMatrix,
+          worldOpacity,
+          viewZ,
+          opaque: shape.isOpaque(worldOpacity),
+        });
       }
+
+      for (const child of shape.children) {
+        collect(child, worldMatrix, worldOpacity);
+      }
+    };
+
+    for (const rootShape of scene.shapes) {
+      collect(rootShape, null, 1);
+    }
+
+    // Gather up to MAX_SCENE_LIGHTS active Light nodes for real 3D Blinn-Phong shading
+    let lightCount = 0;
+    for (const item of items) {
+      if (lightCount >= MAX_SCENE_LIGHTS) break;
+      if (item.shape instanceof Light) {
+        const me = item.worldMatrix.elements;
+        const c = Color.toRGBA(item.shape.fill as SolidColorInput);
+        this.lightPositions[lightCount * 3] = me[12];
+        this.lightPositions[lightCount * 3 + 1] = me[13];
+        this.lightPositions[lightCount * 3 + 2] = me[14];
+        this.lightColors[lightCount * 3] = c[0];
+        this.lightColors[lightCount * 3 + 1] = c[1];
+        this.lightColors[lightCount * 3 + 2] = c[2];
+        this.lightIntensities[lightCount] = item.shape.intensity * item.worldOpacity;
+        this.lightRadii[lightCount] = item.shape.radius;
+        lightCount++;
+      }
+    }
+    setActiveSceneLights(this.ctx, {
+      count: lightCount,
+      positions: this.lightPositions,
+      colors: this.lightColors,
+      intensities: this.lightIntensities,
+      radii: this.lightRadii,
+      cameraPos: [camera.position.x(), camera.position.y(), camera.position.z()],
+      ambientColor: [0.22, 0.24, 0.3],
+      viewMode: this.viewMode,
+    });
+
+    const activeMainFbo = useMsaaFbo
+      ? this.fbo
+      : useResolveFbo
+        ? this.resolveFbo
+        : null;
+
+    const applyBlendMode = (mode: Shape["blendMode"]) => {
+      if (!this.alphaBlend) return;
+      gl.enable(gl.BLEND);
+      if (mode === "add") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      } else if (mode === "multiply") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+      } else if (mode === "screen") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+      } else if (mode === "subtract") {
+        gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      } else {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+    };
+
+    const drawItem = (item: RenderItem): void => {
+      this.debug.runSafe(item.shape.name, () => {
+        const hasMask = item.shape.mask !== null;
+        const hasFx = item.shape.fx.hasActiveEffects();
+        const hasShader = item.shape.shaders !== null;
+
+        if (hasShader && !hasMask) {
+          if (!this.shapeFbo) {
+            this.shapeFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+          }
+          if (this.shapeFbo.resize(pw, ph, 0)) {
+            this.shapeFbo.bind();
+            gl.viewport(0, 0, pw, ph);
+            gl.depthMask(true);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            applyPipelineState();
+            item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
+            this.debug.recordDrawCall();
+
+            if (activeMainFbo) activeMainFbo.bind();
+            else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            applyBlendMode(item.shape.blendMode);
+            runCustomShader(this.ctx, item.shape.shaders!, this.shapeFbo.texture!, pw, ph, timeSeconds);
+            applyBlendMode("normal");
+            applyPipelineState();
+            gl.depthMask(!item.opaque ? false : true);
+            this.debug.checkGLError(gl, `${item.shape.name} shader`);
+            return;
+          }
+        }
+
+        if (hasMask) {
+          if (!this.shapeFbo) {
+            this.shapeFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+          }
+          if (!this.maskFbo) {
+            this.maskFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+          }
+          if (this.shapeFbo.resize(pw, ph, 0) && this.maskFbo.resize(pw, ph, 0)) {
+            // 1. Render content shape into shapeFbo
+            this.shapeFbo.bind();
+            gl.viewport(0, 0, pw, ph);
+            gl.depthMask(true);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            applyPipelineState();
+            item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
+            this.debug.recordDrawCall();
+
+            // 2. Render mask shape into maskFbo
+            const maskShape = item.shape.mask!;
+            maskShape.syncReactiveProps();
+            this.maskFbo.bind();
+            gl.viewport(0, 0, pw, ph);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            applyPipelineState();
+            maskShape.draw(this.ctx, maskShape.getMatrix(), viewProj, maskShape.opacity);
+            this.debug.recordDrawCall();
+
+            // 3. Composite masked content onto activeMainFbo with blendMode
+            if (activeMainFbo) activeMainFbo.bind();
+            else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            applyBlendMode(item.shape.blendMode);
+            PostProcess.compositeMasked(
+              this.ctx,
+              this.shapeFbo.texture!,
+              this.maskFbo.texture!,
+              pw,
+              ph,
+              item.shape.invertMask,
+            );
+            applyBlendMode("normal");
+            applyPipelineState();
+            gl.depthMask(!item.opaque ? false : true);
+            this.debug.checkGLError(gl, `${item.shape.name} mask`);
+            return;
+          }
+        }
+
+        if (hasFx) {
+          // Render this single shape into a transparent offscreen FBO and composite with its effects
+          if (!this.shapeFbo) {
+            this.shapeFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+          }
+          if (this.shapeFbo.resize(pw, ph, 0)) {
+            this.shapeFbo.bind();
+            gl.viewport(0, 0, pw, ph);
+            gl.depthMask(true);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            applyPipelineState();
+            item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
+            this.debug.recordDrawCall();
+
+            // Restore the main target and blend the effected shape back on top
+            if (activeMainFbo) activeMainFbo.bind();
+            else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            applyBlendMode(item.shape.blendMode);
+            item.shape.fx.apply(this.ctx, this.shapeFbo.texture!, pw, ph, timeSeconds, highQuality, true, false);
+            applyBlendMode("normal");
+            applyPipelineState();
+            gl.depthMask(!item.opaque ? false : true);
+            this.debug.checkGLError(gl, `${item.shape.name} fx`);
+            return;
+          }
+        }
+
+        applyBlendMode(item.shape.blendMode);
+        item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
+        applyBlendMode("normal");
+        this.debug.recordDrawCall();
+        this.debug.checkGLError(gl, item.shape.name);
+      });
+    };
+
+    // Drain any prior GL error so a later shape isn't blamed for setup/HMR state errors
+    this.debug.checkGLError(gl, "Renderer setup");
+
+    // Pass 1: Opaque 3D meshes write depth so front faces occlude back faces
+    gl.depthMask(true);
+    for (const item of items) {
+      if (item.opaque) drawItem(item);
     }
 
     // Pass 2: Transparent & SDF anti-aliased shapes sorted by renderOrder then back-to-front
     gl.depthMask(false);
-    const transparent = entries
+    const transparent = items
       .filter((e) => !e.opaque)
       .sort((a, b) => a.shape.renderOrder - b.shape.renderOrder || a.viewZ - b.viewZ);
-    for (const entry of transparent) {
-      entry.shape.draw(this.ctx, entry.modelMatrix, viewProj);
+    for (const item of transparent) {
+      drawItem(item);
     }
 
     gl.depthMask(true);
+
+    // Resolve MSAA FBO safely to single-sample texture FBO (avoids INVALID_OPERATION
+    // when the default WebGL2 canvas has `antialias: true`) and present to screen.
+    if (useMsaaFbo && this.fbo) {
+      if (useResolveFbo && this.resolveFbo && this.resolveFbo.texture) {
+        this.fbo.blitTo(this.resolveFbo, gl.NEAREST);
+        this.effects.apply(this.ctx, this.resolveFbo.texture, pw, ph, timeSeconds, highQuality);
+        this.debug.checkGLError(gl, "Renderer MSAA resolve");
+      } else {
+        this.fbo.blitToScreen(pw, ph, gl.NEAREST);
+        this.debug.checkGLError(gl, "Renderer FBO blit");
+      }
+    } else if (useResolveFbo && this.resolveFbo && this.resolveFbo.texture) {
+      this.effects.apply(this.ctx, this.resolveFbo.texture, pw, ph, timeSeconds, highQuality);
+      this.debug.checkGLError(gl, "Renderer Effects");
+    }
+
+    this.debug.endFrame();
   }
 }

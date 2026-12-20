@@ -1,0 +1,196 @@
+import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
+import { GLContext } from "../../core/GLContext";
+import { Matrix4 } from "../../core/math/Matrix";
+import { Program } from "../../core/Program";
+import { VertexArray } from "../../core/VertexArray";
+import { Shape, ShapeOptions } from "../Shape";
+
+export interface RectOptions extends ShapeOptions {
+  /** Rectangle width in world/CSS units (defaults to `100`). */
+  width?: number;
+  /** Rectangle height in world/CSS units (defaults to `100`). */
+  height?: number;
+  /** Corner radius in world/CSS units (`0` = sharp corners, defaults to `0`). */
+  radius?: number;
+}
+
+// ============================================================================
+// Self-contained shaders for Rect (no shared shader files)
+// ============================================================================
+
+const RECT_VERTEX_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPosition;
+
+uniform mat4 uMVP;
+uniform vec2 uQuadSize;
+
+out vec2 vLocalPos;
+
+void main() {
+  vLocalPos = aPosition * uQuadSize;
+  gl_Position = uMVP * vec4(vLocalPos, 0.0, 1.0);
+}
+`;
+
+const RECT_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vLocalPos;
+
+uniform vec2 uSize;
+uniform float uRadius;
+uniform float uLineWidth;
+uniform vec4 uStroke;
+uniform float uOpacity;
+
+// Solid (0) or Linear (1) / Radial (2) gradient uniforms
+uniform int uGradType;
+uniform int uGradStopCount;
+uniform vec2 uGradFrom;
+uniform vec2 uGradTo;
+uniform float uGradRadius;
+uniform vec4 uGradColors[${MAX_GRADIENT_STOPS}];
+uniform float uGradOffsets[${MAX_GRADIENT_STOPS}];
+uniform vec4 uFill;
+
+out vec4 fragColor;
+
+vec4 evalFill(vec2 uv) {
+  if (uGradType == 0 || uGradStopCount <= 0) return uFill;
+
+  float t = 0.0;
+  if (uGradType == 1) {
+    vec2 dir = uGradTo - uGradFrom;
+    float lenSq = dot(dir, dir);
+    t = lenSq > 1e-6 ? clamp(dot(uv - uGradFrom, dir) / lenSq, 0.0, 1.0) : 0.0;
+  } else {
+    t = clamp(length(uv - uGradFrom) / max(uGradRadius, 1e-6), 0.0, 1.0);
+  }
+
+  vec4 col = uGradColors[0];
+  for (int i = 1; i < ${MAX_GRADIENT_STOPS}; i++) {
+    if (i >= uGradStopCount) break;
+    float prevOff = uGradOffsets[i - 1];
+    float currOff = uGradOffsets[i];
+    if (t >= prevOff) {
+      float span = max(currOff - prevOff, 1e-5);
+      col = mix(uGradColors[i - 1], uGradColors[i], clamp((t - prevOff) / span, 0.0, 1.0));
+    }
+  }
+  return col;
+}
+
+float sdRoundedBox(vec2 p, vec2 halfSize, float radius) {
+  vec2 q = abs(p) - (halfSize - vec2(radius));
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+void main() {
+  vec2 halfSize = uSize * 0.5;
+  float r = clamp(uRadius, 0.0, min(halfSize.x, halfSize.y));
+  float d = sdRoundedBox(vLocalPos, halfSize, r);
+
+  // Rotation-invariant ~1px anti-aliasing half-width
+  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+
+  vec4 fillSample = evalFill(vLocalPos / max(uSize, vec2(0.0001)));
+  float fillMask = 1.0 - smoothstep(-aa, aa, d);
+  float fillA = fillSample.a * fillMask;
+  vec3 outRGB = fillSample.rgb;
+  float outA = fillA;
+
+  // Porter-Duff stroke OVER fill
+  if (uLineWidth > 0.0 && uStroke.a > 0.0) {
+    float strokeMask = 1.0 - smoothstep(-aa, aa, abs(d) - uLineWidth * 0.5);
+    float strokeA = uStroke.a * strokeMask;
+    outA = strokeA + fillA * (1.0 - strokeA);
+    outRGB = outA > 0.0001
+      ? (uStroke.rgb * strokeA + fillSample.rgb * fillA * (1.0 - strokeA)) / outA
+      : vec3(0.0);
+  }
+
+  float finalAlpha = outA * uOpacity;
+  if (finalAlpha <= 0.001) discard;
+  fragColor = vec4(outRGB, finalAlpha);
+}
+`;
+
+interface RectGPU {
+  program: Program;
+  vao: VertexArray;
+}
+
+const rectCache = new WeakMap<GLContext, RectGPU>();
+
+function getRectGPU(ctx: GLContext): RectGPU {
+  let gpu = rectCache.get(ctx);
+  if (gpu) return gpu;
+
+  const vbo = ctx.buffer(
+    "vertex",
+    new Float32Array([-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5]),
+    "static",
+  );
+  const ibo = ctx.buffer("index", new Uint16Array([0, 1, 2, 0, 2, 3]), "static");
+  const vao = ctx
+    .vertexArray()
+    .setAttribute(0, { buffer: vbo, size: 2 })
+    .setIndexBuffer(ibo);
+
+  gpu = {
+    program: ctx.program(RECT_VERTEX_SHADER, RECT_FRAGMENT_SHADER),
+    vao,
+  };
+  rectCache.set(ctx, gpu);
+  return gpu;
+}
+
+/**
+ * 2D rounded/sharp rectangle supporting solid colors, gradients (`Color.linear`/`radial`),
+ * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
+ */
+export class Rect extends Shape {
+  width: number;
+  height: number;
+  radius: number;
+  private mvp = new Matrix4();
+
+  constructor(options: RectOptions = {}) {
+    super(options);
+    this.width = options.width ?? 100;
+    this.height = options.height ?? 100;
+    this.radius = options.radius ?? 0;
+  }
+
+  protected override getHalfSize(): [number, number] {
+    return [this.width * 0.5, this.height * 0.5];
+  }
+
+  draw(
+    ctx: GLContext,
+    model: Matrix4,
+    viewProj: Matrix4,
+    worldOpacity = this.opacity,
+  ): void {
+    const { program, vao } = getRectGPU(ctx);
+    const pad = Math.max(this.lineWidth, 0) + 4;
+    this.mvp.set(viewProj).multiply(model);
+
+    program.use();
+    program.setUniforms({
+      uMVP: this.mvp,
+      uQuadSize: [this.width + pad, this.height + pad],
+      uSize: [this.width, this.height],
+      uRadius: this.radius,
+      uLineWidth: this.lineWidth,
+      uStroke: Color.toRGBA(this.stroke),
+      uOpacity: worldOpacity,
+      ...Color.toFillUniforms(this.fill),
+    });
+
+    vao.bind();
+    ctx.gl.drawElements(ctx.gl.TRIANGLES, 6, ctx.gl.UNSIGNED_SHORT, 0);
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "shared": {
+    "background": "#4a4a4a",
+    "size": [
+      1920,
+      1080
+    ],
+    "range": [
+      null,
+      null
+    ]
+  },
+  "preview": {
+    "fps": 60,
+    "scale": 1
+  },
+  "rendering": {
+    "fps": 60,
+    "scale": 1,
+    "codec": "av1",
+    "bitrateMbps": 24
+  },
+  "hud": {
+    "visible": true,
+    "grid": false,
+    "safeArea": false
+  },
+  "webgl": {
+    "msaaSamples": 8,
+    "depthTest": true,
+    "alphaBlend": true,
+    "cullFace": true
+  },
+  "scenes": {
+    "3d-lighting-studio": {
+      "timeEvents": {
+        "lights-sweep": 0.4919781049452814
+      }
+    },
+    "showcase-wow": {
+      "timeEvents": {
+        "drop": 0.9633729301653897,
+        "glitch-drop": 0.10874730021598644
+      }
+    }
+  }
+}

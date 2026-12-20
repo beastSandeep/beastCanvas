@@ -3,9 +3,14 @@ import { defineConfig } from "vite";
 export default defineConfig({
   build: {
     lib: {
-      entry: "src/index.ts",
+      entry: {
+        "beast-canvas": "src/index.ts",
+        "vite-plugin": "src/vite-plugin.ts",
+      },
       formats: ["es"],
-      fileName: "beast-canvas",
+    },
+    rollupOptions: {
+      external: ["node:fs", "node:path"],
     },
     sourcemap: true,
   },

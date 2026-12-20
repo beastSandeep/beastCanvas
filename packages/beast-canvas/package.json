@@ -1,6 +1,6 @@
 {
   "name": "beast-canvas",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A WebGL-based animation and graphics library",
   "type": "module",
   "author": "Sandeep Singh",
@@ -30,6 +30,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/beast-canvas.js"
+    },
+    "./vite-plugin": {
+      "types": "./dist/vite-plugin.d.ts",
+      "import": "./dist/vite-plugin.js"
     }
   },
   "files": [

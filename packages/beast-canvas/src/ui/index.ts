@@ -1,0 +1,27 @@
+export {
+  createStudio,
+  type StudioHandle,
+  type StudioOptions,
+  type StudioSceneEntry,
+  type StudioSceneInput,
+} from "./Studio";
+export {
+  createDefaultMeta,
+  downloadMetaFile,
+  importMetaFile,
+  loadMetaFromStorage,
+  saveMetaToStorage,
+  type SceneMetaData,
+  type StudioMetaData,
+} from "./meta";
+export {
+  exportFramesSequence,
+  exportVideoWebCodecs,
+  isFileSystemAccessSupported,
+  isWebCodecsSupported,
+  pickExportDirectory,
+  saveBlobToDirectory,
+  type FrameSequenceExportOptions,
+  type VideoExportOptions,
+  type WebCodecType,
+} from "./VideoExporter";

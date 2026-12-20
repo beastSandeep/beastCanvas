@@ -1,0 +1,186 @@
+import { SignalProp } from "../../animation/signal";
+import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
+import { GLContext } from "../../core/GLContext";
+import { Matrix4 } from "../../core/math/Matrix";
+import { Program } from "../../core/Program";
+import { VertexArray } from "../../core/VertexArray";
+import { Shape, ShapeOptions } from "../Shape";
+
+export interface CircleOptions extends ShapeOptions {
+  /** Circle radius in world/CSS units (or reactive getter `() => r() * 100`). Defaults to `50`. */
+  radius?: SignalProp<number>;
+}
+
+// ============================================================================
+// Self-contained shaders for Circle (no shared shader files)
+// ============================================================================
+
+const CIRCLE_VERTEX_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPosition;
+
+uniform mat4 uMVP;
+uniform float uQuadSize;
+
+out vec2 vLocalPos;
+
+void main() {
+  vLocalPos = aPosition * uQuadSize;
+  gl_Position = uMVP * vec4(vLocalPos, 0.0, 1.0);
+}
+`;
+
+const CIRCLE_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vLocalPos;
+
+uniform float uRadius;
+uniform float uLineWidth;
+uniform vec4 uStroke;
+uniform float uOpacity;
+
+uniform int uGradType;
+uniform int uGradStopCount;
+uniform vec2 uGradFrom;
+uniform vec2 uGradTo;
+uniform float uGradRadius;
+uniform vec4 uGradColors[${MAX_GRADIENT_STOPS}];
+uniform float uGradOffsets[${MAX_GRADIENT_STOPS}];
+uniform vec4 uFill;
+
+out vec4 fragColor;
+
+vec4 evalFill(vec2 uv) {
+  if (uGradType == 0 || uGradStopCount <= 0) return uFill;
+
+  float t = 0.0;
+  if (uGradType == 1) {
+    vec2 dir = uGradTo - uGradFrom;
+    float lenSq = dot(dir, dir);
+    t = lenSq > 1e-6 ? clamp(dot(uv - uGradFrom, dir) / lenSq, 0.0, 1.0) : 0.0;
+  } else {
+    t = clamp(length(uv - uGradFrom) / max(uGradRadius, 1e-6), 0.0, 1.0);
+  }
+
+  vec4 col = uGradColors[0];
+  for (int i = 1; i < ${MAX_GRADIENT_STOPS}; i++) {
+    if (i >= uGradStopCount) break;
+    float prevOff = uGradOffsets[i - 1];
+    float currOff = uGradOffsets[i];
+    if (t >= prevOff) {
+      float span = max(currOff - prevOff, 1e-5);
+      col = mix(uGradColors[i - 1], uGradColors[i], clamp((t - prevOff) / span, 0.0, 1.0));
+    }
+  }
+  return col;
+}
+
+void main() {
+  float d = length(vLocalPos) - uRadius;
+  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+
+  float diameter = max(uRadius * 2.0, 0.0001);
+  vec4 fillSample = evalFill(vLocalPos / diameter);
+  float fillMask = 1.0 - smoothstep(-aa, aa, d);
+  float fillA = fillSample.a * fillMask;
+  vec3 outRGB = fillSample.rgb;
+  float outA = fillA;
+
+  if (uLineWidth > 0.0 && uStroke.a > 0.0) {
+    float strokeMask = 1.0 - smoothstep(-aa, aa, abs(d) - uLineWidth * 0.5);
+    float strokeA = uStroke.a * strokeMask;
+    outA = strokeA + fillA * (1.0 - strokeA);
+    outRGB = outA > 0.0001
+      ? (uStroke.rgb * strokeA + fillSample.rgb * fillA * (1.0 - strokeA)) / outA
+      : vec3(0.0);
+  }
+
+  float finalAlpha = outA * uOpacity;
+  if (finalAlpha <= 0.001) discard;
+  fragColor = vec4(outRGB, finalAlpha);
+}
+`;
+
+interface CircleGPU {
+  program: Program;
+  vao: VertexArray;
+}
+
+const circleCache = new WeakMap<GLContext, CircleGPU>();
+
+function getCircleGPU(ctx: GLContext): CircleGPU {
+  let gpu = circleCache.get(ctx);
+  if (gpu) return gpu;
+
+  const vbo = ctx.buffer(
+    "vertex",
+    new Float32Array([-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5]),
+    "static",
+  );
+  const ibo = ctx.buffer("index", new Uint16Array([0, 1, 2, 0, 2, 3]), "static");
+  const vao = ctx
+    .vertexArray()
+    .setAttribute(0, { buffer: vbo, size: 2 })
+    .setIndexBuffer(ibo);
+
+  gpu = {
+    program: ctx.program(CIRCLE_VERTEX_SHADER, CIRCLE_FRAGMENT_SHADER),
+    vao,
+  };
+  circleCache.set(ctx, gpu);
+  return gpu;
+}
+
+/**
+ * 2D SDF circle supporting solid colors, gradients (`Color.linear`/`radial`),
+ * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
+ */
+export class Circle extends Shape {
+  private _radius: SignalProp<number>;
+  private mvp = new Matrix4();
+
+  constructor(options: CircleOptions = {}) {
+    super(options);
+    this._radius = options.radius ?? 50;
+  }
+
+  get radius(): number {
+    return typeof this._radius === "function" ? this._radius() : this._radius;
+  }
+
+  set radius(value: SignalProp<number>) {
+    this._radius = value;
+  }
+
+  protected override getHalfSize(): [number, number] {
+    const r = Math.max(0, this.radius);
+    return [r, r];
+  }
+
+  draw(
+    ctx: GLContext,
+    model: Matrix4,
+    viewProj: Matrix4,
+    worldOpacity = this.opacity,
+  ): void {
+    const { program, vao } = getCircleGPU(ctx);
+    const quadSize = Math.max(this.radius, 0) * 2 + Math.max(this.lineWidth, 0) + 4;
+    this.mvp.set(viewProj).multiply(model);
+
+    program.use();
+    program.setUniforms({
+      uMVP: this.mvp,
+      uQuadSize: quadSize,
+      uRadius: this.radius,
+      uLineWidth: this.lineWidth,
+      uStroke: Color.toRGBA(this.stroke),
+      uOpacity: worldOpacity,
+      ...Color.toFillUniforms(this.fill),
+    });
+
+    vao.bind();
+    ctx.gl.drawElements(ctx.gl.TRIANGLES, 6, ctx.gl.UNSIGNED_SHORT, 0);
+  }
+}

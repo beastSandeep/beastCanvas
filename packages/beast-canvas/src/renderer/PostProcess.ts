@@ -1,0 +1,513 @@
+import { NumberSignal, Signal } from "../animation/signal";
+import { Framebuffer } from "../core/Framebuffer";
+import { GLContext } from "../core/GLContext";
+import { Program } from "../core/Program";
+import { VertexArray } from "../core/VertexArray";
+
+const FULLSCREEN_VERT = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aPos;
+out vec2 vUv;
+
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+// Pass A: Extract bright regions for smooth cinema bloom
+const BRIGHT_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uThreshold;
+out vec4 fragColor;
+
+void main() {
+  vec4 c = texture(uTex, vUv);
+  float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float mask = smoothstep(uThreshold, uThreshold + 0.45, luma);
+  fragColor = vec4(c.rgb * c.a * mask, c.a * mask);
+}
+`;
+
+// Pass B: True separable 1D Gaussian blur (horizontal OR vertical)
+const GAUSS_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+uniform float uRadius;
+
+out vec4 fragColor;
+
+void main() {
+  float sigma = max(uRadius * 0.42, 0.001);
+  float invTwoSigmaSq = 1.0 / (2.0 * sigma * sigma);
+  vec4 acc = texture(uTex, vUv);
+  float wSum = 1.0;
+
+  for (int i = 1; i <= 16; i++) {
+    float frac = float(i) / 16.0;
+    float px = frac * uRadius;
+    float w = exp(-(px * px) * invTwoSigmaSq);
+    vec2 offset = uDir * px;
+    acc += texture(uTex, clamp(vUv + offset, 0.0, 1.0)) * w;
+    acc += texture(uTex, clamp(vUv - offset, 0.0, 1.0)) * w;
+    wSum += 2.0 * w;
+  }
+
+  fragColor = acc / wSum;
+}
+`;
+
+// Pass C: Final composite (Glitch, Chromatic, Bloom, Color Filters, Grain, Vignette)
+const COMPOSITE_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform sampler2D uTex;
+uniform sampler2D uBloomTex;
+uniform float uTime;
+uniform float uBloom;
+uniform float uGrain;
+uniform float uGlitch;
+uniform float uVignette;
+uniform float uChromatic;
+uniform float uSaturation;
+uniform float uBrightness;
+uniform float uContrast;
+uniform float uGrayscale;
+uniform float uSepia;
+uniform float uInvert;
+uniform float uHue;
+uniform float uHasBloom;
+uniform float uPreserveAlpha;
+
+out vec4 fragColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hueRotate(vec3 col, float angleRad) {
+  const vec3 k = vec3(0.57735026919);
+  float c = cos(angleRad);
+  return col * c + cross(k, col) * sin(angleRad) + k * dot(k, col) * (1.0 - c);
+}
+
+void main() {
+  vec2 uv = vUv;
+
+  // 1. Glitch: horizontal slice jitter
+  float glitchShift = 0.0;
+  if (uGlitch > 0.001) {
+    float band = floor(uv.y * 28.0 + uTime * 9.0);
+    float trigger = step(0.82 - uGlitch * 0.25, hash12(vec2(band, floor(uTime * 18.0))));
+    float offset = (hash12(vec2(band * 1.7, floor(uTime * 24.0))) - 0.5) * 0.08 * uGlitch;
+    glitchShift = trigger * offset;
+    uv.x = clamp(uv.x + glitchShift, 0.0, 1.0);
+  }
+
+  // 2. Chromatic Aberration
+  float caAmount = uChromatic * 0.012 + abs(glitchShift) * 0.45;
+  vec2 dir = (uv - 0.5) * caAmount;
+
+  vec4 base;
+  if (caAmount > 0.0001) {
+    vec4 sr = texture(uTex, clamp(uv + dir, 0.0, 1.0));
+    vec4 sg = texture(uTex, uv);
+    vec4 sb = texture(uTex, clamp(uv - dir, 0.0, 1.0));
+    base = vec4(sr.r, sg.g, sb.b, max(sg.a, max(sr.a, sb.a)));
+  } else {
+    base = texture(uTex, uv);
+  }
+
+  vec3 color = base.rgb;
+  float alpha = base.a;
+
+  // 3. Separable Bloom halo
+  if (uHasBloom > 0.5 && uBloom > 0.001) {
+    vec4 glow = texture(uBloomTex, uv);
+    color += glow.rgb * (uBloom * 1.85);
+    if (uPreserveAlpha > 0.5) {
+      alpha = clamp(alpha + glow.a * uBloom * 0.7, 0.0, 1.0);
+    }
+  }
+
+  // 4. CSS-style color filters (Hue, Contrast, Saturation, Brightness, Grayscale, Sepia, Invert)
+  if (abs(uHue) > 0.01) {
+    color = hueRotate(color, radians(uHue));
+  }
+  color = (color - 0.5) * uContrast + 0.5;
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  color = mix(vec3(luma), color, uSaturation);
+  color *= uBrightness;
+
+  if (uGrayscale > 0.001) {
+    float g = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(color, vec3(g), clamp(uGrayscale, 0.0, 1.0));
+  }
+  if (uSepia > 0.001) {
+    vec3 s = vec3(
+      dot(color, vec3(0.393, 0.769, 0.189)),
+      dot(color, vec3(0.349, 0.686, 0.168)),
+      dot(color, vec3(0.272, 0.534, 0.131))
+    );
+    color = mix(color, s, clamp(uSepia, 0.0, 1.0));
+  }
+  if (uInvert > 0.001) {
+    color = mix(color, 1.0 - clamp(color, 0.0, 1.0), clamp(uInvert, 0.0, 1.0));
+  }
+
+  // 5. Film Grain
+  if (uGrain > 0.001) {
+    float n = hash12(uv * 512.0 + fract(uTime * 13.37) * 100.0) - 0.5;
+    color += n * uGrain * 0.25;
+  }
+
+  // 6. Vignette (scene pass only)
+  if (uVignette > 0.001 && uPreserveAlpha < 0.5) {
+    float d = length(vUv - 0.5) * 1.41421356;
+    float vig = 1.0 - smoothstep(0.45, 1.15, d) * uVignette;
+    color *= vig;
+  }
+
+  if (uPreserveAlpha > 0.5) {
+    if (alpha <= 0.001) discard;
+    fragColor = vec4(clamp(color, 0.0, 1.0), alpha);
+  } else {
+    fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+  }
+}
+`;
+
+// Pass D: Alpha masking composite (normal or inverted cutout)
+const MASK_FRAG = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+uniform sampler2D uContentTex;
+uniform sampler2D uMaskTex;
+uniform float uInvertMask;
+out vec4 fragColor;
+
+void main() {
+  vec4 content = texture(uContentTex, vUv);
+  float maskA = texture(uMaskTex, vUv).a;
+  float factor = uInvertMask > 0.5 ? (1.0 - maskA) : maskA;
+  float alpha = content.a * factor;
+  if (alpha <= 0.001) discard;
+  fragColor = vec4(content.rgb, alpha);
+}
+`;
+
+interface PostGPU {
+  bright: Program;
+  gauss: Program;
+  composite: Program;
+  mask: Program;
+  vao: VertexArray;
+  ping: Framebuffer;
+  pong: Framebuffer;
+  bloomPing: Framebuffer;
+  bloomPong: Framebuffer;
+}
+
+const postGpuCache = new WeakMap<GLContext, PostGPU>();
+
+function getPostGPU(ctx: GLContext, width: number, height: number): PostGPU {
+  let cached = postGpuCache.get(ctx);
+  if (!cached) {
+    const vbo = ctx.buffer(
+      "vertex",
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      "static",
+    );
+    const vao = ctx.vertexArray().setAttribute(0, { buffer: vbo, size: 2 });
+    cached = {
+      bright: ctx.program(FULLSCREEN_VERT, BRIGHT_FRAG),
+      gauss: ctx.program(FULLSCREEN_VERT, GAUSS_FRAG),
+      composite: ctx.program(FULLSCREEN_VERT, COMPOSITE_FRAG),
+      mask: ctx.program(FULLSCREEN_VERT, MASK_FRAG),
+      vao,
+      ping: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
+      pong: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
+      bloomPing: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
+      bloomPong: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
+    };
+    postGpuCache.set(ctx, cached);
+  }
+  cached.ping.resize(width, height, 0);
+  cached.pong.resize(width, height, 0);
+  const bw = Math.max(1, Math.round(width * 0.25));
+  const bh = Math.max(1, Math.round(height * 0.25));
+  cached.bloomPing.resize(bw, bh, 0);
+  cached.bloomPong.resize(bw, bh, 0);
+  return cached;
+}
+
+/**
+ * WebGL2 fullscreen OR per-shape post-processing & filter controller powered by callable `Signal`s.
+ */
+export class PostProcess {
+  readonly bloomSignal = new Signal(0);
+  readonly grainSignal = new Signal(0);
+  readonly glitchSignal = new Signal(0);
+  readonly vignetteSignal = new Signal(0);
+  readonly blurSignal = new Signal(0);
+  readonly chromaticSignal = new Signal(0);
+  readonly saturationSignal = new Signal(1);
+  readonly brightnessSignal = new Signal(1);
+  readonly contrastSignal = new Signal(1);
+  readonly grayscaleSignal = new Signal(0);
+  readonly sepiaSignal = new Signal(0);
+  readonly invertSignal = new Signal(0);
+  readonly hueSignal = new Signal(0);
+
+  readonly bloom: NumberSignal<this>;
+  readonly grain: NumberSignal<this>;
+  readonly glitch: NumberSignal<this>;
+  readonly vignette: NumberSignal<this>;
+  readonly blur: NumberSignal<this>;
+  readonly chromatic: NumberSignal<this>;
+  readonly saturation: NumberSignal<this>;
+  readonly brightness: NumberSignal<this>;
+  readonly contrast: NumberSignal<this>;
+  readonly grayscale: NumberSignal<this>;
+  readonly sepia: NumberSignal<this>;
+  readonly invert: NumberSignal<this>;
+  readonly hue: NumberSignal<this>;
+
+  constructor() {
+    this.bloom = this.bloomSignal.accessor(this);
+    this.grain = this.grainSignal.accessor(this);
+    this.glitch = this.glitchSignal.accessor(this);
+    this.vignette = this.vignetteSignal.accessor(this);
+    this.blur = this.blurSignal.accessor(this);
+    this.chromatic = this.chromaticSignal.accessor(this);
+    this.saturation = this.saturationSignal.accessor(this);
+    this.brightness = this.brightnessSignal.accessor(this);
+    this.contrast = this.contrastSignal.accessor(this);
+    this.grayscale = this.grayscaleSignal.accessor(this);
+    this.sepia = this.sepiaSignal.accessor(this);
+    this.invert = this.invertSignal.accessor(this);
+    this.hue = this.hueSignal.accessor(this);
+  }
+
+  /** Resets all effects and filters to neutral defaults. */
+  reset(): void {
+    this.bloomSignal.set(0);
+    this.grainSignal.set(0);
+    this.glitchSignal.set(0);
+    this.vignetteSignal.set(0);
+    this.blurSignal.set(0);
+    this.chromaticSignal.set(0);
+    this.saturationSignal.set(1);
+    this.brightnessSignal.set(1);
+    this.contrastSignal.set(1);
+    this.grayscaleSignal.set(0);
+    this.sepiaSignal.set(0);
+    this.invertSignal.set(0);
+    this.hueSignal.set(0);
+  }
+
+  /** Returns `true` when at least one effect or filter differs from its neutral default. */
+  hasActiveEffects(): boolean {
+    return (
+      this.bloomSignal.get() > 0.001 ||
+      this.grainSignal.get() > 0.001 ||
+      this.glitchSignal.get() > 0.001 ||
+      this.vignetteSignal.get() > 0.001 ||
+      this.blurSignal.get() > 0.001 ||
+      this.chromaticSignal.get() > 0.001 ||
+      Math.abs(this.saturationSignal.get() - 1) > 0.001 ||
+      Math.abs(this.brightnessSignal.get() - 1) > 0.001 ||
+      Math.abs(this.contrastSignal.get() - 1) > 0.001 ||
+      this.grayscaleSignal.get() > 0.001 ||
+      this.sepiaSignal.get() > 0.001 ||
+      this.invertSignal.get() > 0.001 ||
+      Math.abs(this.hueSignal.get()) > 0.01
+    );
+  }
+
+  /** Composites `contentTex` masked by `maskTex` alpha onto the currently bound draw target. */
+  static compositeMasked(
+    ctx: GLContext,
+    contentTex: WebGLTexture,
+    maskTex: WebGLTexture,
+    width: number,
+    height: number,
+    invertMask = false,
+  ): void {
+    const gl = ctx.gl;
+    const gpu = getPostGPU(ctx, width, height);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gpu.vao.bind();
+    gpu.mask.use();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, contentTex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, maskTex);
+    gpu.mask.setUniforms({
+      uContentTex: 0,
+      uMaskTex: 1,
+      uInvertMask: invertMask ? 1 : 0,
+    });
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  /** Runs the multi-pass separable post-processing & filter pipeline from `sourceTex`. */
+  apply(
+    ctx: GLContext,
+    sourceTex: WebGLTexture,
+    width: number,
+    height: number,
+    timeSeconds: number,
+    highQuality = true,
+    preserveAlpha = false,
+    bindScreen = true,
+  ): void {
+    const gl = ctx.gl;
+    const callerFbo = bindScreen
+      ? null
+      : (gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null);
+
+    const gpu = getPostGPU(ctx, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gpu.vao.bind();
+
+    let baseTex = sourceTex;
+    const blurAmt = this.blurSignal.get();
+    const bloomAmt = this.bloomSignal.get();
+
+    // 1. Separable 2-pass true Gaussian Blur
+    if (highQuality && blurAmt > 0.001 && gpu.ping.ready && gpu.pong.ready) {
+      const totalRadiusPx = Math.max(1.0, blurAmt * 26.0);
+      const passes = totalRadiusPx > 14 ? 2 : 1;
+      const passRadius = totalRadiusPx / Math.sqrt(passes);
+      gpu.gauss.use();
+
+      let currentSrc = sourceTex;
+      for (let p = 0; p < passes; p++) {
+        gpu.ping.bind();
+        gl.viewport(0, 0, width, height);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, currentSrc);
+        gpu.gauss.setUniforms({
+          uTex: 0,
+          uDir: [1 / Math.max(1, width), 0],
+          uRadius: passRadius,
+        });
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gpu.pong.bind();
+        gl.viewport(0, 0, width, height);
+        gl.bindTexture(gl.TEXTURE_2D, gpu.ping.texture);
+        gpu.gauss.setUniforms({
+          uTex: 0,
+          uDir: [0, 1 / Math.max(1, height)],
+          uRadius: passRadius,
+        });
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        currentSrc = gpu.pong.texture!;
+      }
+      baseTex = currentSrc;
+    }
+
+    // 2. Quarter-resolution 2-iteration separable Bloom
+    let hasBloom = false;
+    if (highQuality && bloomAmt > 0.001 && gpu.bloomPing.ready && gpu.bloomPong.ready) {
+      const bw = gpu.bloomPing.width;
+      const bh = gpu.bloomPing.height;
+      const passRadius = Math.min(14.0, 6.0 + bloomAmt * 4.0);
+
+      gpu.bloomPing.bind();
+      gl.viewport(0, 0, bw, bh);
+      gpu.bright.use();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, baseTex);
+      gpu.bright.setUniforms({ uTex: 0, uThreshold: 0.22 });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gpu.gauss.use();
+      for (let p = 0; p < 2; p++) {
+        gpu.bloomPong.bind();
+        gl.viewport(0, 0, bw, bh);
+        gl.bindTexture(gl.TEXTURE_2D, gpu.bloomPing.texture);
+        gpu.gauss.setUniforms({
+          uTex: 0,
+          uDir: [1 / Math.max(1, bw), 0],
+          uRadius: passRadius,
+        });
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gpu.bloomPing.bind();
+        gl.viewport(0, 0, bw, bh);
+        gl.bindTexture(gl.TEXTURE_2D, gpu.bloomPong.texture);
+        gpu.gauss.setUniforms({
+          uTex: 0,
+          uDir: [0, 1 / Math.max(1, bh)],
+          uRadius: passRadius,
+        });
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      hasBloom = true;
+    }
+
+    // 3. Final composite
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bindScreen ? null : callerFbo);
+    gl.viewport(0, 0, width, height);
+
+    if (preserveAlpha) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    } else {
+      gl.disable(gl.BLEND);
+    }
+
+    gpu.composite.use();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, baseTex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, hasBloom ? gpu.bloomPing.texture : baseTex);
+    gpu.composite.setUniforms({
+      uTex: 0,
+      uBloomTex: 1,
+      uTime: timeSeconds,
+      uBloom: bloomAmt,
+      uGrain: this.grainSignal.get(),
+      uGlitch: this.glitchSignal.get(),
+      uVignette: this.vignetteSignal.get(),
+      uChromatic: this.chromaticSignal.get(),
+      uSaturation: this.saturationSignal.get(),
+      uBrightness: this.brightnessSignal.get(),
+      uContrast: this.contrastSignal.get(),
+      uGrayscale: this.grayscaleSignal.get(),
+      uSepia: this.sepiaSignal.get(),
+      uInvert: this.invertSignal.get(),
+      uHue: this.hueSignal.get(),
+      uHasBloom: hasBloom ? 1 : 0,
+      uPreserveAlpha: preserveAlpha ? 1 : 0,
+    });
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+}

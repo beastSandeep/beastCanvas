@@ -1,23 +1,48 @@
+import { SignalVector3 } from "../animation/signal";
 import { Matrix4 } from "./math/Matrix";
-import { Vector3 } from "./math/Vector";
 
+/**
+ * Local 3D transformation powered by tweenable `SignalVector3` axes.
+ *
+ * Supports both instant get/set AND generator tweens directly on every shape and camera:
+ *   - `rect.position.x(100)`              (instant set)
+ *   - `yield* rect.position.x(200, 1.0)`  (sequential tween)
+ *   - `yield  rect.rotation.y(180, 1.0)`  (parallel tween)
+ */
 export class Transform {
-  position = new Vector3(0, 0, 0);
-  rotation = new Vector3(0, 0, 0);
-  scale = new Vector3(1, 1, 1);
+  /** World or parent-local translation `[x, y, z]`. */
+  readonly position = new SignalVector3(0, 0, 0);
+  /** Euler rotation angles in degrees `[rotX, rotY, rotZ]`. */
+  readonly rotation = new SignalVector3(0, 0, 0);
+  /** Scale multiplier along each axis `[scaleX, scaleY, scaleZ]`. */
+  readonly scale = new SignalVector3(1, 1, 1);
+  /** Local origin around which rotation and scaling occur (default: center `0, 0, 0`). */
+  readonly pivot = new SignalVector3(0, 0, 0);
+
   private matrix = new Matrix4();
 
   /**
-   * Builds and returns the local-to-world 4x4 matrix in T * Rz * Ry * Rx * S order.
-   * Reuses `this.matrix` to avoid per-frame Float32Array allocations.
+   * Builds and returns the local-to-parent 4x4 matrix.
+   * Order (applied right-to-left to vertices):
+   *   `T(position) * Rz * Ry * Rx * S(scale) * T(-pivot)`
    */
   getMatrix(): Matrix4 {
-    return this.matrix
+    const px = this.pivot.x();
+    const py = this.pivot.y();
+    const pz = this.pivot.z();
+
+    this.matrix
       .setIdentity()
       .translate(this.position.x(), this.position.y(), this.position.z())
       .rotate(this.rotation.z(), 0, 0, 1)
       .rotate(this.rotation.y(), 0, 1, 0)
       .rotate(this.rotation.x(), 1, 0, 0)
       .scale(this.scale.x(), this.scale.y(), this.scale.z());
+
+    if (px !== 0 || py !== 0 || pz !== 0) {
+      this.matrix.translate(-px, -py, -pz);
+    }
+
+    return this.matrix;
   }
 }

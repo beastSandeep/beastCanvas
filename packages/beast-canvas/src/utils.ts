@@ -2,7 +2,20 @@ import { Color, RGBA } from "./types";
 
 export function parseColor(input: Color): RGBA {
   if (typeof input === "string") {
-    const hex = input.replace("#", "").trim();
+    const trimmed = input.trim();
+    const rgbMatch = trimmed.match(
+      /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i,
+    );
+    if (rgbMatch) {
+      return [
+        Math.max(0, Math.min(255, Number(rgbMatch[1]))) / 255,
+        Math.max(0, Math.min(255, Number(rgbMatch[2]))) / 255,
+        Math.max(0, Math.min(255, Number(rgbMatch[3]))) / 255,
+        rgbMatch[4] !== undefined ? Math.max(0, Math.min(1, Number(rgbMatch[4]))) : 1,
+      ];
+    }
+
+    const hex = trimmed.replace("#", "");
     if (hex.length === 3) {
       const r = parseInt(hex[0] + hex[0], 16) / 255;
       const g = parseInt(hex[1] + hex[1], 16) / 255;

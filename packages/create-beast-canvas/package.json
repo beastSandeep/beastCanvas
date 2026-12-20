@@ -1,0 +1,26 @@
+{
+  "name": "@beast-canvas/create",
+  "version": "0.2.0",
+  "description": "Scaffold a new Beast Canvas WebGL2 animation project in seconds (npm create @beast-canvas@latest)",
+  "type": "module",
+  "author": "Sandeep Singh",
+  "license": "MIT",
+  "bin": {
+    "create-beast-canvas": "./bin/index.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md"
+  ],
+  "keywords": [
+    "beast-canvas",
+    "create",
+    "scaffold",
+    "webgl2",
+    "animation",
+    "motion-graphics"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

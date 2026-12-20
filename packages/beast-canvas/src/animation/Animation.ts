@@ -7,7 +7,16 @@ import {
   lerp,
 } from "./easing";
 
+import { Thread, ThreadGenerator } from "./Thread";
+
 export type UpdateCallback = (dt: number, elapsed: number) => void;
+
+export interface TaskHandle {
+  /** Cancels the running `Thread` and any parallel child threads it spawned. */
+  cancel(): void;
+  /** Whether the thread has finished or been cancelled. */
+  readonly finished: boolean;
+}
 
 export interface AnimationOptions {
   /** Target frame rate in frames per second (e.g. `30`, `60`). `null`/`undefined` runs uncapped at monitor refresh rate. */
@@ -100,6 +109,7 @@ export class Animation {
   private listeners = new Set<UpdateCallback>();
   private tweens = new Set<ActiveTween>();
   private delays = new Set<ActiveDelay>();
+  private threads = new Set<Thread>();
 
   constructor(options: AnimationOptions = {}) {
     this.maxDt = options.maxDt ?? 0.1;
@@ -168,9 +178,31 @@ export class Animation {
     for (const item of this.delays) {
       item.cancelled = true;
     }
+    for (const thread of this.threads) {
+      thread.cancel();
+    }
     this.tweens.clear();
     this.delays.clear();
+    this.threads.clear();
     return this;
+  }
+
+  /**
+   * Starts a `Thread` running a generator coroutine (`yield*` sequential, `yield` parallel).
+   */
+  run(taskOrFactory: ThreadGenerator | (() => ThreadGenerator)): TaskHandle {
+    const thread = new Thread(taskOrFactory);
+    this.threads.add(thread);
+
+    return {
+      cancel: () => {
+        thread.cancel();
+        this.threads.delete(thread);
+      },
+      get finished() {
+        return thread.finished;
+      },
+    };
   }
 
   /** Registers a per-frame callback and returns an unsubscribe function. */
@@ -261,7 +293,14 @@ export class Animation {
       this.stepTween(tw, clampedDt);
     }
 
-    // Step 3: Notify frame listeners (e.g. scene updates + renderer.render)
+    // Step 3: Advance active cooperative `Thread`s (handles both yield* and parallel yield)
+    for (const thread of [...this.threads]) {
+      if (!thread.step(clampedDt)) {
+        this.threads.delete(thread);
+      }
+    }
+
+    // Step 4: Notify frame listeners (e.g. renderer.render)
     for (const listener of [...this.listeners]) {
       listener(clampedDt, this._elapsed);
     }

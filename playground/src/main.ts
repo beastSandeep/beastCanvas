@@ -1,28 +1,22 @@
-import { Animation, Camera, GLContext, Rect, Renderer, Scene } from "beast-canvas";
+import { createStudio } from "beast-canvas";
+// import logoIntro from "./scenes/00-beast-logo-intro";
+// import algorithmStudio from "./scenes/01-algorithm-studio";
+// import shaderFxLab from "./scenes/02-shader-fx-lab";
+// import mathSymphony from "./scenes/03-math-symphony";
+// import customShader from "./scenes/04-custom-shader";
+import showcaseWow from "./scenes/05-showcase-wow";
+import lighting3dStudio from "./scenes/06-3d-lighting-studio";
 
-const ctx = new GLContext("#beast-canvas", { dpr: 1, antialias: false });
-ctx.resize(800, 600);
-
-const scene = new Scene();
-const rect = new Rect({ scale: 1.5 });
-scene.add(rect);
-
-const renderer = new Renderer(ctx);
-
-// Camera starts looking straight down -Z; supports "perspective" | "orthographic"
-const camera = new Camera({ projection: "perspective", fov: 45 });
-camera.fitViewportHeight(ctx.height);
-camera.lookAt(0, 0, 0);
-
-const anim = new Animation({
-  onUpdate: (_dt, elapsed) => {
-    // rect.transform.position.x(Math.sin(elapsed) * 200);
-    rect.transform.rotation.y(Math.sin(elapsed) * 200);
-    camera.transform.position.x(Math.sin(elapsed) * 360);
-    camera.transform.position.z(Math.cos(elapsed) * 360 - 900);
-    camera.lookAt(0, 0, 0);
-    renderer.render(scene, camera);
-  },
+createStudio({
+  canvas: "#beast-canvas",
+  scenes: [lighting3dStudio, showcaseWow],
+  width: 1920,
+  height: 1080,
+  previewScale: 0.5,
+  dpr: 2,
+  fps: 60,
+  debug: true,
+  showDebugOverlay: true,
+  background: "#0b1120",
+  title: "Beast Canvas Studio",
 });
-
-anim.play();

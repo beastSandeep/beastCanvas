@@ -106,9 +106,10 @@ export class Program {
     return this;
   }
 
-  // dispose(): void {
-  //   this.ctx.gl.deleteProgram(this.handle);
-  // }
+  /** Explicitly frees the compiled WebGLProgram from GPU memory. */
+  dispose(): void {
+    this.ctx.gl.deleteProgram(this.handle);
+  }
 
   private compileShader(type: GLenum, source: string): WebGLShader {
     const gl = this.ctx.gl;

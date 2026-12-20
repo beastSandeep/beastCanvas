@@ -1,7 +1,9 @@
 import { GLBuffer } from "../buffer/GLBuffer";
-import { Program } from "./Program";
 import { BufferTarget, BufferUsage, Color } from "../types";
 import { parseColor } from "../utils";
+import { Program } from "./Program";
+import { Texture2D, Texture2DOptions } from "./Texture2D";
+import { VertexArray } from "./VertexArray";
 
 export interface GLContextOptions extends WebGLContextAttributes {
   /** Device pixel ratio multiplier (defaults to window.devicePixelRatio). */
@@ -19,6 +21,14 @@ export class GLContext {
 
   // Cached GPU state slots — prevents redundant gl.* state changes
   private activeProgram: WebGLProgram | null = null;
+  activeVao: WebGLVertexArrayObject | null = null;
+  /** True while the browser has lost the underlying WebGL2 context. */
+  isContextLost = false;
+
+  /** Optional callback fired when the GPU context is lost. */
+  onContextLost?: () => void;
+  /** Optional callback fired when the GPU context is restored. */
+  onContextRestored?: () => void;
 
   constructor(target: HTMLCanvasElement | string, options: GLContextOptions = {}) {
     const canvas =
@@ -45,6 +55,24 @@ export class GLContext {
     this.canvas = canvas;
     this.gl = gl;
     this.dpr = dpr;
+
+    // Sync GPU slots to match our clean JS cache (important on Vite HMR reloads
+    // where canvas.getContext("webgl2") returns an already-used context).
+    gl.useProgram(null);
+    gl.bindVertexArray(null);
+
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.isContextLost = true;
+      this.activeProgram = null;
+      this.activeVao = null;
+      this.onContextLost?.();
+    });
+
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.isContextLost = false;
+      this.onContextRestored?.();
+    });
   }
 
   /** Logical CSS width (used for Camera projection). */
@@ -98,14 +126,37 @@ export class GLContext {
     }
   }
 
-  //BufferTarget = "vertex" | "index" | "uniform"
-  //BufferUsage = "static" | "dynamic" | "stream"
+  /** Binds a Vertex Array Object if it is not already bound. */
+  bindVAO(vao: WebGLVertexArrayObject | null): void {
+    if (this.activeVao !== vao) {
+      this.gl.bindVertexArray(vao);
+      this.activeVao = vao;
+    }
+  }
+
+  /** Creates a GPU buffer (`"vertex" | "index" | "uniform"`). */
   buffer(target: BufferTarget, data?: BufferSource, usage: BufferUsage = "static"): GLBuffer {
+    if (target === "index") {
+      // Unbind any active VAO so creating/uploading an index buffer never
+      // overwrites the previous shape's ELEMENT_ARRAY_BUFFER slot!
+      this.bindVAO(null);
+    }
     const buf = new GLBuffer(this, target);
     if (data) buf.setData(data, usage);
     return buf;
   }
 
+  /** Creates a WebGL2 Vertex Array Object (VAO). */
+  vertexArray(): VertexArray {
+    return new VertexArray(this);
+  }
+
+  /** Creates a WebGL2 2D texture wrapper. */
+  texture(options: Texture2DOptions = {}): Texture2D {
+    return new Texture2D(this, options);
+  }
+
+  /** Compiles and links a GLSL vertex + fragment shader program. */
   program(vertexSource: string, fragmentSource: string): Program {
     return new Program(this, vertexSource, fragmentSource);
   }
