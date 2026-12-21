@@ -97,3 +97,13 @@ export function getEnvironmentUniforms(ctx: GLContext): Record<string, UniformVa
     uEnvIntensity: state.intensity,
   };
 }
+
+/** Disposes cached studio environment map textures for a `GLContext`. */
+export function disposeEnvironment(ctx: GLContext): void {
+  const studio = studioCache.get(ctx);
+  if (studio) {
+    studio.dispose();
+    studioCache.delete(ctx);
+  }
+  activeEnvs.delete(ctx);
+}

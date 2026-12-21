@@ -1,0 +1,33 @@
+mixin navLink(id, href, label, badge)
+  a(
+    href=href
+    class="flex items-center justify-between px-3 py-1.5 mb-0.5 rounded-lg text-[13.5px] transition " + (activePage === id ? "bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold" : "text-slate-600 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100")
+  )
+    span #{label}
+    if badge
+      span(class="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-600 dark:text-indigo-300") #{badge}
+
+aside(class="fixed md:sticky top-16 left-0 z-30 h-[calc(100vh-4rem)] w-[270px] overflow-y-auto px-3 py-5 border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#070b14] transition-transform md:translate-x-0" :class="mobileNav ? 'translate-x-0' : '-translate-x-full'")
+  div(class="mb-6")
+    div(class="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500") Getting Started
+    +navLink("intro", "./index.html", "Overview")
+    +navLink("installation", "./installation.html", "Installation & Setup")
+
+  div(class="mb-6")
+    div(class="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500") Core Engine
+    +navLink("signals", "./signals.html", "Signals & Decorators", "Core")
+    +navLink("animation", "./animation.html", "Animation & Presets", "28+")
+
+  div(class="mb-6")
+    div(class="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500") 2D, SVG &amp; Media
+    +navLink("shapes-2d", "./shapes-2d.html", "Node, Shape, Txt & LaTeX")
+    +navLink("svg-and-media", "./svg-and-media.html", "SVG, Img & Video", "New")
+
+  div(class="mb-6")
+    div(class="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500") Textures &amp; 3D
+    +navLink("textures-and-fx", "./textures-and-fx.html", "Textures, Blend & Shaders", "New")
+    +navLink("shapes-3d", "./shapes-3d.html", "3D Mesh, Deform & Lights", "New")
+
+  div(class="mb-6")
+    div(class="px-3 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500") Studio &amp; Export
+    +navLink("studio-and-export", "./studio-and-export.html", "Studio, Audio & Export")

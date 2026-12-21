@@ -18,5 +18,7 @@ export { Img } from "./Img";
 export type { ImageSource, ImgOptions, MediaFit } from "./Img";
 export { Svg } from "./Svg";
 export type { SvgOptions } from "./Svg";
+export { parseSvgToGroup, SvgPath } from "./SvgPath";
+export type { ParseSvgOptions, SvgPathOptions } from "./SvgPath";
 export { Video } from "./Video";
 export type { VideoOptions, VideoSource } from "./Video";

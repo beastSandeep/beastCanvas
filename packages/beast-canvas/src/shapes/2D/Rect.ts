@@ -55,6 +55,9 @@ uniform float uGradRadius;
 uniform vec4 uGradColors[${MAX_GRADIENT_STOPS}];
 uniform float uGradOffsets[${MAX_GRADIENT_STOPS}];
 uniform vec4 uFill;
+uniform sampler2D uSurfaceTex;
+uniform int uHasSurfaceTex;
+uniform vec2 uTexRepeat;
 
 out vec4 fragColor;
 
@@ -96,7 +99,10 @@ void main() {
   // Rotation-invariant ~1px anti-aliasing half-width
   float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
 
-  vec4 fillSample = evalFill(vLocalPos / max(uSize, vec2(0.0001)));
+  vec2 normUv = vLocalPos / max(uSize, vec2(0.0001));
+  vec4 fillSample = uHasSurfaceTex == 1
+    ? texture(uSurfaceTex, (normUv + 0.5) * uTexRepeat)
+    : evalFill(normUv);
   float fillMask = 1.0 - smoothstep(-aa, aa, d);
   float fillA = fillSample.a * fillMask;
   vec3 outRGB = fillSample.rgb;
@@ -203,6 +209,7 @@ export class Rect extends Shape {
     const pad = Math.max(this.lineWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
+    const hasSurfaceTex = this.bindSurfaceTexture(ctx, 1);
     program.use();
     program.setUniforms({
       uMVP: this.mvp,
@@ -212,6 +219,9 @@ export class Rect extends Shape {
       uLineWidth: this.lineWidth,
       uStroke: Color.toRGBA(this.stroke),
       uOpacity: worldOpacity,
+      uSurfaceTex: 1,
+      uHasSurfaceTex: hasSurfaceTex ? 1 : 0,
+      uTexRepeat: this.fillTextureRepeat,
       ...Color.toFillUniforms(this.fill),
     });
 

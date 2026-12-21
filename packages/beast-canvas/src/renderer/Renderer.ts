@@ -9,9 +9,9 @@ import { Light } from "../shapes/Light";
 import { Shape } from "../shapes/Shape";
 import { Camera } from "./Camera";
 import { runCustomShader } from "./CustomShader";
-import { createStudioEnvironmentTexture, setActiveEnvironment } from "./Environment";
+import { createStudioEnvironmentTexture, disposeEnvironment, setActiveEnvironment } from "./Environment";
 import { MAX_SCENE_LIGHTS, setActiveSceneLights, ViewMode } from "./Lighting";
-import { PostProcess } from "./PostProcess";
+import { disposePostProcess, PostProcess } from "./PostProcess";
 import { ShadowMap } from "./ShadowMap";
 
 export interface RendererOptions {
@@ -121,7 +121,7 @@ export class Renderer {
     }
   }
 
-  /** Releases any internal offscreen FBO resources. */
+  /** Releases any internal offscreen FBO, shadow map, post-process, and environment resources. */
   dispose(): void {
     this.fbo?.dispose();
     this.fbo = null;
@@ -131,6 +131,10 @@ export class Renderer {
     this.shapeFbo = null;
     this.maskFbo?.dispose();
     this.maskFbo = null;
+    this.shadowMap?.dispose();
+    this.shadowMap = null;
+    disposePostProcess(this.ctx);
+    disposeEnvironment(this.ctx);
   }
 
   /**
@@ -362,8 +366,10 @@ export class Renderer {
         ? this.resolveFbo
         : null;
 
+    let currentBlendMode: Shape["blendMode"] = "normal";
     const applyBlendMode = (mode: Shape["blendMode"]) => {
-      if (!this.alphaBlend) return;
+      if (!this.alphaBlend || mode === currentBlendMode) return;
+      currentBlendMode = mode;
       gl.enable(gl.BLEND);
       if (mode === "add") {
         gl.blendEquation(gl.FUNC_ADD);
@@ -377,6 +383,27 @@ export class Renderer {
       } else if (mode === "subtract") {
         gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      } else if (mode === "darken") {
+        gl.blendEquation(gl.MIN);
+        gl.blendFunc(gl.ONE, gl.ONE);
+      } else if (mode === "lighten") {
+        gl.blendEquation(gl.MAX);
+        gl.blendFunc(gl.ONE, gl.ONE);
+      } else if (mode === "xor") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      } else if (mode === "source-in") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.DST_ALPHA, gl.ZERO);
+      } else if (mode === "source-out") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ZERO);
+      } else if (mode === "destination-in") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.ZERO, gl.SRC_ALPHA);
+      } else if (mode === "destination-out") {
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
       } else {
         gl.blendEquation(gl.FUNC_ADD);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -492,9 +519,10 @@ export class Renderer {
           }
         }
 
-        applyBlendMode(item.shape.blendMode);
+        const bm = item.shape.blendMode;
+        if (bm !== "normal") applyBlendMode(bm);
         item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
-        applyBlendMode("normal");
+        if (bm !== "normal") applyBlendMode("normal");
         this.debug.recordDrawCall();
         this.debug.checkGLError(gl, item.shape.name);
       });
@@ -502,6 +530,15 @@ export class Renderer {
 
     // Drain any prior GL error so a later shape isn't blamed for setup/HMR state errors
     this.debug.checkGLError(gl, "Renderer setup");
+
+    // Pass 0: Explicit backdrop shapes (renderOrder < 0) draw behind opaque 3D meshes & depth buffer
+    const backdrop = items
+      .filter((e) => !e.opaque && e.shape.renderOrder < 0)
+      .sort((a, b) => a.shape.renderOrder - b.shape.renderOrder || a.viewZ - b.viewZ);
+    if (backdrop.length > 0) {
+      gl.depthMask(false);
+      for (const item of backdrop) drawItem(item);
+    }
 
     // Pass 1: Opaque 3D meshes write depth so front faces occlude back faces
     gl.depthMask(true);
@@ -512,7 +549,7 @@ export class Renderer {
     // Pass 2: Transparent & SDF anti-aliased shapes sorted by renderOrder then back-to-front
     gl.depthMask(false);
     const transparent = items
-      .filter((e) => !e.opaque)
+      .filter((e) => !e.opaque && e.shape.renderOrder >= 0)
       .sort((a, b) => a.shape.renderOrder - b.shape.renderOrder || a.viewZ - b.viewZ);
     for (const item of transparent) {
       drawItem(item);

@@ -10,6 +10,18 @@ export { Cone } from "./Cone";
 export type { ConeOptions } from "./Cone";
 export { Mesh3D, parseOBJ, parseSTL } from "./Mesh3D";
 export type { Mesh3DOptions, MeshGeometry } from "./Mesh3D";
+export {
+  bendMesh,
+  bulgeMesh,
+  cloneGeometry,
+  createCustomGeometry,
+  recomputeNormals,
+  shearMesh,
+  taperMesh,
+  twistMesh,
+  waveMesh,
+} from "./deform";
+export type { CustomMeshInput, DeformAxis } from "./deform";
 export { InstancedMesh } from "./InstancedMesh";
 export type { InstancedMeshOptions } from "./InstancedMesh";
 export { buildGLTFGroup, loadGLTF, parseGLB, parseGLBContainer } from "./GLTFModel";

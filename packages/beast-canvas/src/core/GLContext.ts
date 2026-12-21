@@ -160,4 +160,27 @@ export class GLContext {
   program(vertexSource: string, fragmentSource: string): Program {
     return new Program(this, vertexSource, fragmentSource);
   }
+
+  /** Releases active WebGL2 bindings and forces the browser to free GPU memory via `WEBGL_lose_context`. */
+  dispose(): void {
+    const gl = this.gl;
+    this.isContextLost = true;
+    this.activeProgram = null;
+    this.activeVao = null;
+    try {
+      gl.useProgram(null);
+      gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      const loseCtx = gl.getExtension("WEBGL_lose_context");
+      loseCtx?.loseContext();
+    } catch {
+      // Ignore if context is already lost
+    }
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+  }
 }

@@ -244,3 +244,81 @@ export class Light extends Shape {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   }
 }
+
+export type PointLightOptions = Omit<LightOptions, "kind">;
+export type SpotLightOptions = Omit<LightOptions, "kind">;
+export type DirectionalLightOptions = Omit<LightOptions, "kind">;
+
+export interface AreaLightOptions extends Omit<LightOptions, "kind"> {
+  /** Soft rectangular emitter panel width in world units. @default 260 */
+  width?: number;
+  /** Soft rectangular emitter panel height in world units. @default 160 */
+  height?: number;
+}
+
+/**
+ * Omnidirectional point light emitting equally in all directions.
+ * Shorthand for `new Light({ kind: "point", ... })`.
+ */
+export class PointLight extends Light {
+  constructor(options: PointLightOptions = {}) {
+    super({ ...options, kind: "point" });
+  }
+}
+
+/**
+ * Focused cone spotlight with soft penumbra and optional PCF shadow casting.
+ * Shorthand for `new Light({ kind: "spot", ... })`.
+ */
+export class SpotLight extends Light {
+  constructor(options: SpotLightOptions = {}) {
+    super({
+      coneAngle: 32,
+      coneSoftness: 0.35,
+      ...options,
+      kind: "spot",
+    });
+  }
+}
+
+/**
+ * Parallel sun/key light illuminating the entire scene along `direction`.
+ * Shorthand for `new Light({ kind: "directional", ... })`.
+ */
+export class DirectionalLight extends Light {
+  constructor(options: DirectionalLightOptions = {}) {
+    super({
+      direction: [-0.4, -0.7, -0.6],
+      showGlow: false,
+      ...options,
+      kind: "directional",
+    });
+  }
+}
+
+/**
+ * Soft studio rectangular panel light (`width` × `height`) casting broad, flattering illumination.
+ * Uses a wide soft-penumbra spotlight internally with gentle falloff.
+ */
+export class AreaLight extends Light {
+  width: number;
+  height: number;
+
+  constructor(options: AreaLightOptions = {}) {
+    const width = options.width ?? 260;
+    const height = options.height ?? 160;
+    const effectiveRadius = options.radius ?? Math.max(420, Math.hypot(width, height) * 2.1);
+    super({
+      coneAngle: 72,
+      coneSoftness: 0.85,
+      falloff: 1.35,
+      direction: [0, -0.35, -1],
+      showGlow: false,
+      ...options,
+      radius: effectiveRadius,
+      kind: "spot",
+    });
+    this.width = width;
+    this.height = height;
+  }
+}

@@ -10,7 +10,7 @@ export default defineConfig({
       formats: ["es"],
     },
     rollupOptions: {
-      external: ["node:fs", "node:path", /^mathjax-full(\/|$)/],
+      external: ["node:fs", "node:path", /^mathjax-full(\/|$)/, "svg-parser"],
     },
     sourcemap: true,
   },

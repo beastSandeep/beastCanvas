@@ -1,0 +1,56 @@
+extends ../layout.pug
+
+block content
+  div(class="text-xs font-bold uppercase tracking-wider text-sky-500 mb-2") Core Engine
+  h1(class="text-4xl font-extrabold tracking-tight mb-4") Signals &amp; Decorators
+  p(class="text-lg text-slate-600 dark:text-slate-400 mb-6") Callable, reactive, chainable value containers that power deterministic animations.
+
+  //- Live Alpine.js Signal Playground
+  div(class="my-6 p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60")
+    div(class="flex flex-wrap items-center justify-between gap-3 mb-4")
+      span(class="text-sm font-bold") Live Computed Signal Demo
+      div(class="flex items-center gap-3")
+        label(class="font-mono text-xs text-slate-500")
+          | radius = 
+          strong(class="text-sky-500" x-text="sigRadius")
+        input(type="range" min="15" max="90" x-model.number="sigRadius" class="accent-sky-500")
+        button(type="button" @click="tweenSignal()" class="px-3 py-1 rounded-lg text-xs font-mono border border-slate-300 dark:border-slate-700 hover:border-sky-500 hover:text-sky-500") Tween
+    div(class="h-28 rounded-lg bg-[#0b1120] flex items-center justify-center border border-slate-800")
+      div(class="rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 shadow-[0_0_24px_rgba(56,189,248,0.4)] transition-all duration-75" :style="`width:${sigRadius * 1.1}px;height:${sigRadius * 1.1}px`")
+    div(class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 font-mono")
+      div(class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800")
+        div(class="text-[10px] text-slate-500") radius()
+        div(class="text-base font-bold text-sky-500" x-text="sigRadius")
+      div(class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800")
+        div(class="text-[10px] text-slate-500") diameter()
+        div(class="text-base font-bold text-sky-500" x-text="sigRadius * 2")
+      div(class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800")
+        div(class="text-[10px] text-slate-500") area()
+        div(class="text-base font-bold text-indigo-400" x-text="Math.round(Math.PI * sigRadius * sigRadius)")
+      div(class="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800")
+        div(class="text-[10px] text-slate-500") circ()
+        div(class="text-base font-bold text-pink-400" x-text="Math.round(2 * Math.PI * sigRadius)")
+
+  h2(class="text-2xl font-bold mt-10 mb-3") Signal Helper Functions
+  +table(
+    ["Helper", "Signature", "Description"],
+    [
+      ["createSignal(init, lerp?)", "CallableSignal<T>", "Read sig(), set sig(v), tween sig(v, dur, ease?), chain .to()/.wait()."],
+      ["createSignal(() => expr)", "() => T", "Computed signal re-evaluated lazily every read."],
+      ["createRef<T>()", "Reference<T>", "Typed reference holder for nodes."],
+      ["SignalVector3", "class", "3D vector with callable .x, .y, .z signals and .set()."],
+      ["save() / restore(dur?)", "Signal methods", "Push/pop value stack immediately or smoothly."],
+    ]
+  )
+
+  h2(class="text-2xl font-bold mt-10 mb-3") Decorators
+  +table(
+    ["Decorator", "Purpose"],
+    [
+      ["@initial(val)", "Sets default starting value for a decorated signal."],
+      ["@signal()", "Creates a callable, tweenable CallableSignal accessor."],
+      ["@colorSignal()", "Interpolates colors smoothly using Color.lerp()."],
+      ["@computed()", "Marks a getter as a derived read-only property."],
+      ["@clamp(min, max)", "Restricts numeric signal writes to [min, max]."],
+    ]
+  )

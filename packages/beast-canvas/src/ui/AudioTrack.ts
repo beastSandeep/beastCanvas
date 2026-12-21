@@ -119,6 +119,21 @@ export class AudioTrack {
     this.peaks = new Float32Array(0);
   }
 
+  /** Stops playback, frees decoded buffers, and closes the underlying `AudioContext`. */
+  dispose(): void {
+    this.clear();
+    if (this.gain) {
+      this.gain.disconnect();
+      this.gain = null;
+    }
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {
+        // Ignore if already closed
+      });
+      this.ctx = null;
+    }
+  }
+
   /** Renders a crisp mirrored waveform inside a 2D `<canvas>` context. */
   drawWaveform(
     c2d: CanvasRenderingContext2D,

@@ -18,7 +18,7 @@ import { Line } from "../shapes/2D/Line";
 import { Rect } from "../shapes/2D/Rect";
 import { Triangle } from "../shapes/2D/Triangle";
 import { Txt } from "../shapes/2D/Txt";
-import { Video } from "../shapes/2D/Video";
+import { clearVideoCache, Video } from "../shapes/2D/Video";
 import { Cube } from "../shapes/3D/Cube";
 import { Cylinder } from "../shapes/3D/Cylinder";
 import { Cone } from "../shapes/3D/Cone";
@@ -869,6 +869,44 @@ function injectStyles(): void {
       border-color: var(--theme);
       color: var(--theme-light);
     }
+    .mc-close-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #202020;
+      border: 1px solid #3c2628;
+      color: #fca5a5;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms, color 120ms, border-color 120ms;
+    }
+    .mc-close-btn:hover {
+      background: #7f1d1d;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+    .mc-closed-screen {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #141414;
+      color: rgba(255, 255, 255, 0.87);
+      font-family: 'Roboto', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    .mc-closed-card {
+      background: #1e1e1e;
+      border: 1px solid #2e2e2e;
+      border-radius: 10px;
+      padding: 24px 32px;
+      text-align: center;
+      max-width: 420px;
+    }
     .mc-canvas-wrap canvas {
       display: block;
       max-width: 100%;
@@ -1711,7 +1749,12 @@ export function createStudio(options: StudioOptions): StudioHandle {
     renderCurrent();
   };
 
-  stageRight.append(viewModeSel, editModeBadge, editModeBtn, hudGridBtn, hudSafeBtn, hudToggleBtn, topHud);
+  const closeStudioBtn = document.createElement("button");
+  closeStudioBtn.className = "mc-close-btn";
+  closeStudioBtn.title = "Stop dev server and clear GPU & memory";
+  closeStudioBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg><span>Close</span>`;
+
+  stageRight.append(viewModeSel, editModeBadge, editModeBtn, hudGridBtn, hudSafeBtn, hudToggleBtn, topHud, closeStudioBtn);
   stageBar.append(stageTitle, stageRight);
 
   const canvasArea = document.createElement("div");
@@ -5601,7 +5644,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     renderCurrent();
   }
 
-  function advanceBy(dt: number): void {
+  function advanceBy(dt: number, renderFrame = true): void {
     let nextTime = currentTime + dt;
     const minBound = rangeStart !== null && rangeEnd !== null ? rangeStart : 0;
     const maxBound = rangeStart !== null && rangeEnd !== null ? rangeEnd : totalDuration;
@@ -5615,6 +5658,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       nextTime = maxBound;
       playing = false;
       audioTrack?.stop();
+      syncSceneVideos(nextTime, false);
     }
 
     const nextIdx = findSceneIndex(nextTime);
@@ -5629,16 +5673,18 @@ export function createStudio(options: StudioOptions): StudioHandle {
     activeThread?.step(dt);
     tracker.advance(dt);
     for (const fn of valueUpdaters) fn();
-    updateTimelineUI();
-    drawAudioWaveform();
-    syncSceneVideos(currentTime, playing);
-    renderCurrent();
+    if (renderFrame) {
+      updateTimelineUI();
+      syncSceneVideos(currentTime, playing);
+      renderCurrent();
+    }
   }
 
   function tick(nowMs: number): void {
     rafId = requestAnimationFrame(tick);
     if (!playing) {
       lastFrameMs = nowMs;
+      accumulator = 0;
       return;
     }
     if (lastFrameMs === 0) lastFrameMs = nowMs;
@@ -5651,7 +5697,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       const steps = Math.min(4, Math.floor(accumulator / stepDt));
       accumulator -= steps * stepDt;
       for (let i = 0; i < steps; i++) {
-        advanceBy(stepDt);
+        advanceBy(stepDt, i === steps - 1);
       }
     }
   }
@@ -5670,14 +5716,21 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   playBtn.onclick = () => {
     playing = !playing;
+    accumulator = 0;
     if (playing && currentTime >= totalDuration) seek(0);
-    if (playing) audioTrack?.play(currentTime);
-    else audioTrack?.stop();
+    if (playing) {
+      audioTrack?.play(currentTime);
+      syncSceneVideos(currentTime, true);
+    } else {
+      audioTrack?.stop();
+      syncSceneVideos(currentTime, false);
+    }
     updateTimelineUI();
-    drawAudioWaveform();
     if (!playing) {
-      // Re-render immediately at full quality (Gaussian bloom/blur) when paused
-      renderCurrent();
+      // Defer full-quality paused re-render so button icon & audio respond instantaneously
+      requestAnimationFrame(() => {
+        if (!playing && !destroyed) renderCurrent();
+      });
     }
   };
   startBtn.onclick = () => seek(0);
@@ -6018,8 +6071,64 @@ export function createStudio(options: StudioOptions): StudioHandle {
     seek(Math.min(currentTime, totalDuration));
   });
 
+  let destroyed = false;
+  const cleanup = () => {
+    if (destroyed) return;
+    destroyed = true;
+    playing = false;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    for (const entry of audioEntries) {
+      entry.track.dispose();
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
+    audioEntries.length = 0;
+    audioTrack?.stop();
+    clearVideoCache();
+    scene.shapes.length = 0;
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", onBlur);
+    window.removeEventListener("beforeunload", onBeforeUnload);
+    interactionCanvas.dispose();
+    renderer.dispose();
+    ctx.dispose();
+    root.remove();
+  };
+
+  closeStudioBtn.onclick = async () => {
+    closeStudioBtn.disabled = true;
+    let serverStopped: boolean;
+    try {
+      const res = await fetch("/__beast_shutdown", { method: "POST", keepalive: true });
+      serverStopped = res.ok;
+    } catch {
+      serverStopped = false;
+    }
+    cleanup();
+    const screen = document.createElement("div");
+    screen.className = "mc-closed-screen";
+    const card = document.createElement("div");
+    card.className = "mc-closed-card";
+    card.innerHTML = `
+      <div style="font-size:15px;font-weight:700;margin-bottom:8px;">Beast Canvas Closed</div>
+      <div style="font-size:12px;color:rgba(255,255,255,0.6);line-height:1.6;">
+        GPU context lost &amp; VRAM released.<br/>
+        Audio stopped &amp; memory cleared.<br/>
+        ${serverStopped ? "Dev server stopped." : "Dev server not reachable (already stopped or static build)."}
+      </div>
+      <div style="font-size:11px;color:rgba(255,255,255,0.38);margin-top:14px;">You can safely close this tab.</div>
+    `;
+    screen.appendChild(card);
+    host.appendChild(screen);
+  };
+
   return {
     play() {
+      if (destroyed) return;
       playing = true;
       audioTrack?.play(currentTime);
       updateTimelineUI();
@@ -6030,19 +6139,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
       updateTimelineUI();
     },
     restart() {
+      if (destroyed) return;
       seek(0);
     },
     seek,
-    destroy() {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      audioTrack?.stop();
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      interactionCanvas.dispose();
-      renderer.dispose();
-      root.remove();
-    },
+    destroy: cleanup,
   };
 }

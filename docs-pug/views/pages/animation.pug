@@ -1,0 +1,42 @@
+extends ../layout.pug
+
+block content
+  div(class="text-xs font-bold uppercase tracking-wider text-sky-500 mb-2") Core Engine
+  h1(class="text-4xl font-extrabold tracking-tight mb-4") Animation &amp; Presets
+  p(class="text-lg text-slate-600 dark:text-slate-400 mb-6") Combine parallel (#[code.inline yield]) and sequential (#[code.inline yield*]) generator animations with 28+ built-in presets, easing functions, springs, and path following.
+
+  h2(class="text-2xl font-bold mt-8 mb-3") Flow Combinators
+  +table(
+    ["Function", "Description"],
+    [
+      ["waitFor(seconds)", "Pauses current thread for N seconds."],
+      ["waitUntil(name)", "Registers a draggable timeline marker synced to .meta."],
+      ["all(...tasks)", "Runs all tasks in parallel until all finish."],
+      ["any(...tasks)", "Runs in parallel until the first finishes."],
+      ["chain(...tasks)", "Runs tasks sequentially one after another."],
+      ["sequence(delay, ...tasks)", "Starts each task staggered by delay seconds."],
+      ["loop(count, (i) => task)", "Repeats generator factory N times (or Infinity)."],
+      ["spawn / join / cancel", "Explicit background Thread lifecycle control."],
+      ["tweenTo(dur, onUpdate, ease?)", "Generic eased tween coroutine."],
+      ["animateAxis(axis, to, dur, ease?)", "Tweens any callable numeric axis accessor."],
+    ]
+  )
+
+  h2(class="text-2xl font-bold mt-10 mb-3") Pre-built Animation Presets
+  +table(
+    ["Preset", "Description"],
+    [
+      ["fadeIn / fadeOut", "Smooth opacity entrance/exit."],
+      ["popIn / popOut / elasticPop", "3D uniform scale entrances/exits."],
+      ["zoomIn / zoomOut", "Scale zoom reveal (0.4 -> 1) and exit (1 -> 1.45)."],
+      ["flipIn / flipOut", "3D flip around X or Y axis."],
+      ["revealUp / revealDown", "Vertical slide + fade entrance."],
+      ["slideIn / slideOut", "Directional slide (left | right | up | down)."],
+      ["blurIn / glitchIn", "WebGL2 per-shape shape.fx blur/glitch entrances."],
+      ["write / unwrite / drawBorderThenFill", "Manim-style stroke-draw reveals."],
+      ["typewriter / countTo / waveGlyphs", "Text typing, numeric counter, and glyph wave."],
+      ["pulse / bounce / shake / indicate", "Focus and emphasis motion cues."],
+      ["spin / floatLoop / orbit", "Continuous rotation, floating bob, and elliptical orbit."],
+      ["springTo / followPath", "Physics spring coroutine & BezierCurve path following."],
+    ]
+  )

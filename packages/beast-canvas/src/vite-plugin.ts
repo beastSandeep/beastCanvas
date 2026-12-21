@@ -8,6 +8,7 @@ export interface BeastMetaPluginOptions {
 
 interface ViteMiddlewareServer {
   config: { root: string };
+  close?: () => Promise<void>;
   middlewares: {
     use: (
       route: string,
@@ -59,6 +60,22 @@ export function beastCanvasMetaPlugin(options: BeastMetaPluginOptions = {}) {
     },
     configureServer(server: ViteMiddlewareServer) {
       const targetDir = path.resolve(server.config.root, metaDir);
+
+      server.middlewares.use("/__beast_shutdown", (req, res, next) => {
+        if (req.method !== "POST") {
+          next();
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ ok: true }));
+        setTimeout(() => {
+          const closePromise = server.close ? server.close() : Promise.resolve();
+          void closePromise.finally(() => {
+            process.exit(0);
+          });
+        }, 120);
+      });
 
       server.middlewares.use("/__beast_meta", (req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");

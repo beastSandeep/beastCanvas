@@ -1,4 +1,6 @@
+import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
 import { SignalProp } from "../../animation/signal";
+import { ThreadGenerator } from "../../animation/Thread";
 import { Color, SolidColorInput } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -31,6 +33,9 @@ precision highp float;
 
 in vec2 vUv;
 uniform sampler2D uTex;
+uniform sampler2D uSurfaceTex;
+uniform int uHasSurfaceTex;
+uniform vec2 uTexRepeat;
 uniform float uOpacity;
 
 out vec4 fragColor;
@@ -39,7 +44,10 @@ void main() {
   vec4 tex = texture(uTex, vUv);
   float alpha = tex.a * uOpacity;
   if (alpha <= 0.001) discard;
-  fragColor = vec4(tex.rgb, alpha);
+  vec3 rgb = uHasSurfaceTex == 1
+    ? texture(uSurfaceTex, vUv * uTexRepeat).rgb
+    : tex.rgb;
+  fragColor = vec4(rgb, alpha);
 }
 `;
 
@@ -471,6 +479,7 @@ export class Txt extends Shape {
     const gl = ctx.gl;
     this.mvp.set(viewProj).multiply(model);
 
+    const hasSurfaceTex = this.bindSurfaceTexture(ctx, 1);
     program.use();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
@@ -479,10 +488,84 @@ export class Txt extends Shape {
       uSize: [this.logicalW, this.logicalH],
       uAnchor: [-this.anchorX * 0.5, -this.anchorY * 0.5],
       uTex: 0,
+      uSurfaceTex: 1,
+      uHasSurfaceTex: hasSurfaceTex ? 1 : 0,
+      uTexRepeat: this.fillTextureRepeat,
       uOpacity: worldOpacity,
     });
 
     vao.bind();
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
+  }
+
+  /**
+   * Fluent Manim-style write animation right on the `Txt` instance:
+   * `yield* title.write();` or `yield* title.write("Updated!", 1.2);`
+   */
+  *write(
+    nextText?: string,
+    duration = 1.1,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    if (nextText !== undefined) this.text = nextText;
+    if (this.lineWidth <= 0) {
+      this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    }
+    const prevOpacity = this.opacity;
+    this.opacity = 1;
+    this.writeProgress = 0;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.writeProgress = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      elapsed += yield;
+    }
+    this.writeProgress = 1;
+    this.fillOpacity = 1;
+    this.strokeProgress = 1;
+    this.opacity = prevOpacity === 0 ? 1 : prevOpacity;
+  }
+
+  /** Fluent reverse Manim-style erase animation right on the `Txt` instance. */
+  *unwrite(duration = 0.9, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
+    if (this.lineWidth <= 0) {
+      this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    }
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.writeProgress = 1 - ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      elapsed += yield;
+    }
+    this.writeProgress = 0;
+    this.opacity = 0;
+  }
+
+  /** Fluent character-by-character typewriter reveal directly on `Txt`. */
+  *typewriter(nextText?: string, duration = 1.0): ThreadGenerator {
+    const full = nextText ?? this.text;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = clamp01(elapsed / Math.max(1e-6, duration));
+      const count = Math.floor(full.length * p);
+      this.text = full.slice(0, count);
+      elapsed += yield;
+    }
+    this.text = full;
+  }
+
+  /** Fluent animated numeric counter directly on `Txt`. */
+  *countTo(
+    from: number,
+    to: number,
+    duration = 1.2,
+    format: (value: number) => string = (v) => Math.round(v).toString(),
+    ease: EasingFn = Easing.easeOutCubic,
+  ): ThreadGenerator {
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.text = format(lerp(from, to, p));
+      elapsed += yield;
+    }
+    this.text = format(to);
   }
 }

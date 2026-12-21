@@ -140,9 +140,14 @@ export class InteractionCanvas {
     }
   }
 
-  /** Releases overlay resources. */
+  /** Releases overlay resources and backing canvas memory. */
   dispose(): void {
     this._handles = [];
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.offscreen.width = 0;
+    this.offscreen.height = 0;
+    this.drawCtx = null;
     this.canvas.remove();
   }
 }

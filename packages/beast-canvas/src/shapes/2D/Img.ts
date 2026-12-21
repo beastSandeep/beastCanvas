@@ -266,6 +266,12 @@ export class Img extends Shape {
     return this.loadPromise;
   }
 
+  /** Marks the backing texture for re-upload on the next draw (useful for mutated canvas sources). */
+  markTextureDirty(): this {
+    this.texDirty = true;
+    return this;
+  }
+
   protected override getHalfSize(): [number, number] {
     return [this.width * 0.5, this.height * 0.5];
   }
@@ -330,11 +336,8 @@ export class Img extends Shape {
     if (!uploadSource || !this._loaded) return false;
 
     const gl = ctx.gl;
-    const isCanvas =
-      typeof HTMLCanvasElement !== "undefined" && uploadSource instanceof HTMLCanvasElement;
     const needsUpload =
       this.texDirty ||
-      isCanvas ||
       !this.texture ||
       this.texOwner !== ctx ||
       this.lastSmoothing !== this.smoothing;

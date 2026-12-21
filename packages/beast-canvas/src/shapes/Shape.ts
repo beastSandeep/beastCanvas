@@ -11,14 +11,31 @@ import { ShaderInput } from "../renderer/CustomShader";
 import { ViewMode } from "../renderer/Lighting";
 import { Node, NodeOptions } from "./Node";
 
-export type BlendMode = "normal" | "add" | "multiply" | "screen" | "subtract";
+export type BlendMode =
+  | "normal"
+  | "add"
+  | "multiply"
+  | "screen"
+  | "subtract"
+  | "darken"
+  | "lighten"
+  | "xor"
+  | "source-in"
+  | "source-out"
+  | "destination-in"
+  | "destination-out";
+
+export type SurfaceTextureInput = HTMLCanvasElement | HTMLImageElement | ImageBitmap | null;
 
 export interface ShapeOptions extends NodeOptions {
-  /**
-   * Composite blend mode used when drawing this shape.
-   * @default "normal"
-   */
+  /** Composite blend mode used when drawing this shape. @default "normal" */
   blendMode?: BlendMode;
+  /** Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology. */
+  composite?: BlendMode;
+  /** Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`. */
+  fillTexture?: SurfaceTextureInput;
+  /** Optional UV repeat tiling `[rx, ry]` for `fillTexture`. @default [1, 1] */
+  fillTextureRepeat?: [number, number];
   /** Optional mask shape whose alpha clips this shape via WebGL2 FBO masking. */
   mask?: Shape | null;
   /** When `true`, cuts a hole using the mask shape instead of clipping inside it. @default false */
@@ -77,6 +94,14 @@ export abstract class Shape extends Node {
   viewMode: ViewMode | null;
   /** Optional 3D `Material` holding PBR/Phong texture maps. */
   material: Material | null;
+  /** Optional 2D texture applied to `Rect`, `Circle`, or `Txt` (e.g. `Textures.marble()`). */
+  fillTexture: SurfaceTextureInput;
+  /** UV tiling `[rx, ry]` when `fillTexture` is set. */
+  fillTextureRepeat: [number, number];
+  private _surfaceTex: WebGLTexture | null = null;
+  private _surfaceTexOwner: GLContext | null = null;
+  private _surfaceTexSource: SurfaceTextureInput = null;
+  private _surfaceTexDirty = false;
   /**
    * Per-shape WebGL2 effects (`shape.fx.bloom(1, 0.5)`, `shape.fx.blur(0.6, 0.4)`,
    * `shape.fx.glitch(0.5, 0.3)`). Applied ONLY to this shape, not the entire scene.
@@ -92,12 +117,71 @@ export abstract class Shape extends Node {
     this._fill = options.fill ?? Color.rgba(1, 1, 1, 1);
     this._stroke = options.stroke ?? Color.rgba(0, 0, 0, 0);
     this.lineWidth = options.lineWidth ?? 0;
-    this.blendMode = options.blendMode ?? "normal";
+    this.blendMode = options.composite ?? options.blendMode ?? "normal";
     this.mask = options.mask ?? null;
     this.invertMask = options.invertMask ?? false;
     this.shaders = options.shaders ?? null;
     this.viewMode = options.viewMode ?? null;
     this.material = options.material ?? null;
+    this.fillTexture = options.fillTexture ?? null;
+    this.fillTextureRepeat = options.fillTextureRepeat ?? [1, 1];
+  }
+
+  get composite(): BlendMode {
+    return this.blendMode;
+  }
+
+  set composite(value: BlendMode) {
+    this.blendMode = value;
+  }
+
+  /** Forces re-upload of `fillTexture` on the next draw (call only if you mutate a canvas texture in-place). */
+  markFillTextureDirty(): this {
+    this._surfaceTexDirty = true;
+    return this;
+  }
+
+  /**
+   * Binds this shape's optional `fillTexture` onto WebGL2 texture unit `unit` (defaults to `TEXTURE1`).
+   * Uploads once and reuses the GPU texture across frames to minimize CPU->GPU bandwidth.
+   */
+  protected bindSurfaceTexture(ctx: GLContext, unit = 1): boolean {
+    const src = this.fillTexture;
+    const gl = ctx.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    if (!src) {
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return false;
+    }
+    if (
+      !this._surfaceTex ||
+      this._surfaceTexOwner !== ctx ||
+      this._surfaceTexSource !== src ||
+      this._surfaceTexDirty
+    ) {
+      if (!this._surfaceTex || this._surfaceTexOwner !== ctx) {
+        this._surfaceTex = gl.createTexture();
+        this._surfaceTexOwner = ctx;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this._surfaceTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      } catch {
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return false;
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      this._surfaceTexSource = src;
+      this._surfaceTexDirty = false;
+      return true;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this._surfaceTex);
+    return true;
   }
 
   get fill(): FillInput {

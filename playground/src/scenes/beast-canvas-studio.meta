@@ -7,8 +7,8 @@
       1080
     ],
     "range": [
-      0.03333333333333333,
-      4.016666666666667
+      null,
+      null
     ]
   },
   "preview": {
@@ -38,14 +38,17 @@
   },
   "audio": {
     "blinding lights.mp3": {
-      "volume": 0.26,
-      "muted": false,
+      "volume": 0.06,
+      "muted": true,
       "offsetSeconds": -36.03
     }
   },
   "scenes": {
-    "media-showcase": {
-      "timeEvents": {}
+    "projectile-physics": {
+      "timeEvents": {
+        "apex": 0.1306617173463578,
+        "impact": 0.15169531170550066
+      }
     }
   }
 }

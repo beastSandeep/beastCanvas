@@ -25,6 +25,8 @@ export { Texture2D } from "./Texture2D";
 export type { Texture2DOptions, TextureFilter, TextureSource, TextureWrap } from "./Texture2D";
 export { Material, MATERIAL_GLSL } from "./Material";
 export type { MaterialMapSlot, MaterialOptions, TextureMapInput } from "./Material";
+export { Textures } from "./Textures";
+export type { ProceduralTextureOptions, TextureMapsBundle } from "./Textures";
 export { Framebuffer } from "./Framebuffer";
 export type { FramebufferOptions } from "./Framebuffer";
 export { RenderObject } from "./RenderObject";

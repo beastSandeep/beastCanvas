@@ -50,6 +50,7 @@
     "vite": "^7.0.0"
   },
   "dependencies": {
-    "mathjax-full": "^3.2.1"
+    "mathjax-full": "^3.2.1",
+    "svg-parser": "^2.1.0"
   }
 }

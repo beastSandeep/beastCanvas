@@ -1,3 +1,4 @@
+import { GLBuffer } from "../../buffer/GLBuffer";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Material, MATERIAL_GLSL } from "../../core/Material";
@@ -379,6 +380,9 @@ function isAsciiSTL(buf: ArrayBuffer): boolean {
 
 interface MeshGPU {
   program: Program;
+  vbo: GLBuffer;
+  ibo: GLBuffer;
+  wireIbo: GLBuffer;
   vao: VertexArray;
   wireVao: VertexArray;
 }
@@ -395,7 +399,7 @@ interface MeshGPU {
  * ```
  */
 export class Mesh3D extends Shape {
-  readonly geometry: MeshGeometry;
+  geometry: MeshGeometry;
   size: number;
   shininess: number;
 
@@ -403,6 +407,7 @@ export class Mesh3D extends Shape {
   private normalMatrix = new Matrix4();
   private gpu: MeshGPU | null = null;
   private gpuOwner: GLContext | null = null;
+  private geomDirty = false;
 
   constructor(geometry: MeshGeometry, options: Mesh3DOptions = {}) {
     super({
@@ -412,6 +417,13 @@ export class Mesh3D extends Shape {
     this.geometry = geometry;
     this.size = options.size ?? 180;
     this.shininess = options.shininess ?? 48;
+  }
+
+  /** Replaces this mesh's vertex/index geometry in-place (zero shader recompilation for live deformers). */
+  setGeometry(geometry: MeshGeometry): this {
+    this.geometry = geometry;
+    this.geomDirty = true;
+    return this;
   }
 
   /** Creates a `Mesh3D` synchronously from Wavefront `.OBJ` text. */
@@ -446,11 +458,19 @@ export class Mesh3D extends Shape {
   }
 
   private ensureGPU(ctx: GLContext): MeshGPU {
-    if (this.gpu && this.gpuOwner === ctx) return this.gpu;
+    if (this.gpu && this.gpuOwner === ctx) {
+      if (this.geomDirty) {
+        this.gpu.vbo.setData(this.geometry.vertices, "dynamic");
+        this.gpu.ibo.setData(this.geometry.indices, "dynamic");
+        this.gpu.wireIbo.setData(this.geometry.wireIndices, "dynamic");
+        this.geomDirty = false;
+      }
+      return this.gpu;
+    }
     const stride = 8 * 4;
-    const vbo = ctx.buffer("vertex", this.geometry.vertices, "static");
-    const ibo = ctx.buffer("index", this.geometry.indices, "static");
-    const wireIbo = ctx.buffer("index", this.geometry.wireIndices, "static");
+    const vbo = ctx.buffer("vertex", this.geometry.vertices, "dynamic");
+    const ibo = ctx.buffer("index", this.geometry.indices, "dynamic");
+    const wireIbo = ctx.buffer("index", this.geometry.wireIndices, "dynamic");
 
     const vao = ctx
       .vertexArray()
@@ -468,8 +488,9 @@ export class Mesh3D extends Shape {
       .setIndexBuffer(wireIbo);
     wireVao.unbind();
 
-    this.gpu = { program: ctx.program(MESH_VERT, MESH_FRAG), vao, wireVao };
+    this.gpu = { program: ctx.program(MESH_VERT, MESH_FRAG), vbo, ibo, wireIbo, vao, wireVao };
     this.gpuOwner = ctx;
+    this.geomDirty = false;
     return this.gpu;
   }
 

@@ -127,6 +127,20 @@ const videoCache = new WeakMap<GLContext, VideoGPU>();
 // Reuse decoded HTMLVideoElements across Studio seeks/scene reloads so large MP4s stay instant
 const videoElementCache = new Map<string, HTMLVideoElement>();
 
+/** Pauses, unloads, and removes all cached `<video>` elements to free hardware decoder & GPU memory. */
+export function clearVideoCache(): void {
+  for (const video of videoElementCache.values()) {
+    try {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    } catch {
+      // Ignore media teardown errors
+    }
+  }
+  videoElementCache.clear();
+}
+
 function getVideoGPU(ctx: GLContext): VideoGPU {
   let gpu = videoCache.get(ctx);
   if (gpu) return gpu;
@@ -192,6 +206,7 @@ export class Video extends Shape {
   private loadPromise: Promise<void> = Promise.resolve();
   private texture: WebGLTexture | null = null;
   private texOwner: GLContext | null = null;
+  private lastUploadedTime = -1;
   private mvp = new Matrix4();
 
   constructor(options: VideoOptions = {}) {
@@ -463,15 +478,21 @@ export class Video extends Shape {
     if (!v || v.readyState < 2) return false;
 
     const gl = ctx.gl;
-    if (!this.texture || this.texOwner !== ctx) {
+    const isNewTex = !this.texture || this.texOwner !== ctx;
+    if (isNewTex) {
       this.texture = gl.createTexture();
       this.texOwner = ctx;
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    // Skip expensive ~8MB 1080p texImage2D uploads when the decoded frame timestamp hasn't changed
+    if (!isNewTex && Math.abs(v.currentTime - this.lastUploadedTime) < 1e-4 && v.paused) {
+      return true;
+    }
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
+    this.lastUploadedTime = v.currentTime;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);

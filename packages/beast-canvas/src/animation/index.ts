@@ -19,15 +19,24 @@ export type { AxisAccessor } from "./flow";
 export { setActiveTimeEventTracker, TimeEventTracker, waitUntil } from "./timeEvents";
 export type { TimeEventRecord } from "./timeEvents";
 export {
+  blurIn,
   bounce,
   countTo,
   drawBorderThenFill,
+  elasticPop,
   fadeIn,
   fadeOut,
+  flipIn,
+  flipOut,
+  floatLoop,
+  glitchIn,
   indicate,
+  orbit,
   popIn,
   popOut,
   pulse,
+  revealDown,
+  revealUp,
   shake,
   slideIn,
   slideOut,
@@ -36,6 +45,8 @@ export {
   unwrite,
   waveGlyphs,
   write,
+  zoomIn,
+  zoomOut,
 } from "./presets";
 export type { SlideDirection } from "./presets";
 export {

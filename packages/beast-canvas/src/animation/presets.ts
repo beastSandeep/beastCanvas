@@ -474,3 +474,192 @@ export function* waveGlyphs(
     glyphs[i].position.y(baseYs[i]);
   }
 }
+
+// --- Additional Pre-built Animations ---
+
+/** Cinematic horizontal flip entrance around the Y axis. */
+export function* flipIn(
+  shape: Shape,
+  duration = 0.7,
+  axis: "x" | "y" = "y",
+): ThreadGenerator {
+  const rot = axis === "x" ? shape.rotation.x : shape.rotation.y;
+  const start = rot() - 90;
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeOutBack(clamp01(elapsed / Math.max(1e-6, duration)));
+    rot(lerp(start, 0, p));
+    shape.opacity = clamp01(p * 1.6);
+    elapsed += yield;
+  }
+  rot(0);
+  shape.opacity = 1;
+}
+
+/** Cinematic flip exit around the X or Y axis. */
+export function* flipOut(
+  shape: Shape,
+  duration = 0.55,
+  axis: "x" | "y" = "y",
+): ThreadGenerator {
+  const rot = axis === "x" ? shape.rotation.x : shape.rotation.y;
+  const start = rot();
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeInCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    rot(lerp(start, start + 90, p));
+    shape.opacity = 1 - p;
+    elapsed += yield;
+  }
+  shape.opacity = 0;
+}
+
+/** Smooth scale-up zoom entrance (`0.4 → 1`). */
+export function* zoomIn(shape: Shape, duration = 0.6): ThreadGenerator {
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    const s = lerp(0.4, 1, p);
+    shape.scale.set(s, s, s);
+    shape.opacity = p;
+    elapsed += yield;
+  }
+  shape.scale.set(1, 1, 1);
+  shape.opacity = 1;
+}
+
+/** Smooth scale-up zoom exit (`1 → 1.45`). */
+export function* zoomOut(shape: Shape, duration = 0.5): ThreadGenerator {
+  const sx = shape.scale.x();
+  const sy = shape.scale.y();
+  const sz = shape.scale.z();
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeInCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    const s = lerp(1, 1.45, p);
+    shape.scale.set(sx * s, sy * s, sz * s);
+    shape.opacity = 1 - p;
+    elapsed += yield;
+  }
+  shape.opacity = 0;
+}
+
+/** Crisp upward slide + fade entrance. */
+export function* revealUp(shape: Shape, distance = 60, duration = 0.65): ThreadGenerator {
+  const targetY = shape.position.y();
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    shape.position.y(lerp(targetY - distance, targetY, p));
+    shape.opacity = p;
+    elapsed += yield;
+  }
+  shape.position.y(targetY);
+  shape.opacity = 1;
+}
+
+/** Crisp downward slide + fade entrance. */
+export function* revealDown(shape: Shape, distance = 60, duration = 0.65): ThreadGenerator {
+  const targetY = shape.position.y();
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    shape.position.y(lerp(targetY + distance, targetY, p));
+    shape.opacity = p;
+    elapsed += yield;
+  }
+  shape.position.y(targetY);
+  shape.opacity = 1;
+}
+
+/** Snappy elastic pop entrance on all 3 axes. */
+export function* elasticPop(shape: Shape, duration = 0.85): ThreadGenerator {
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const raw = clamp01(elapsed / Math.max(1e-6, duration));
+    const s = Math.max(0.01, Easing.easeOutElastic(raw));
+    shape.scale.set(s, s, s);
+    shape.opacity = clamp01(raw * 3.5);
+    elapsed += yield;
+  }
+  shape.scale.set(1, 1, 1);
+  shape.opacity = 1;
+}
+
+/** Gentle continuous floating bob animation. */
+export function* floatLoop(
+  shape: Shape,
+  amplitude = 14,
+  duration = 4.0,
+  cycles = 2,
+): ThreadGenerator {
+  const baseY = shape.position.y();
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = elapsed / Math.max(1e-6, duration);
+    shape.position.y(baseY + Math.sin(p * Math.PI * 2 * cycles) * amplitude);
+    elapsed += yield;
+  }
+  shape.position.y(baseY);
+}
+
+/** Smooth circular/elliptical orbit around `(centerX, centerY)`. */
+export function* orbit(
+  shape: Shape,
+  radiusX: number,
+  radiusY = radiusX,
+  duration = 3.0,
+  turns = 1,
+  centerX = shape.position.x(),
+  centerY = shape.position.y(),
+): ThreadGenerator {
+  const startAngle = Math.atan2(
+    shape.position.y() - centerY,
+    shape.position.x() - centerX,
+  );
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = clamp01(elapsed / Math.max(1e-6, duration));
+    const a = startAngle + p * Math.PI * 2 * turns;
+    shape.position.x(centerX + Math.cos(a) * radiusX);
+    shape.position.y(centerY + Math.sin(a) * radiusY);
+    elapsed += yield;
+  }
+}
+
+/** Per-shape blur-in reveal using WebGL2 `shape.fx.blur`. */
+export function* blurIn(shape: Shape, duration = 0.7): ThreadGenerator {
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
+    shape.fx.blur((1 - p) * 0.75);
+    shape.opacity = p;
+    elapsed += yield;
+  }
+  shape.fx.blur(0);
+  shape.opacity = 1;
+}
+
+/** Digital glitch-in entrance using WebGL2 `shape.fx.glitch` + slight micro-jitter. */
+export function* glitchIn(shape: Shape, duration = 0.65): ThreadGenerator {
+  const baseX = shape.position.x();
+  shape.opacity = 0;
+  let elapsed = 0;
+  while (elapsed < duration) {
+    const p = clamp01(elapsed / Math.max(1e-6, duration));
+    const amt = (1 - p) * 0.85;
+    shape.fx.glitch(amt);
+    shape.position.x(baseX + Math.sin(elapsed * 95) * 10 * (1 - p));
+    shape.opacity = clamp01(p * 1.8);
+    elapsed += yield;
+  }
+  shape.fx.glitch(0);
+  shape.position.x(baseX);
+  shape.opacity = 1;
+}

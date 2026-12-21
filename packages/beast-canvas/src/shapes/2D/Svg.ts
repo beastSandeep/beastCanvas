@@ -1,4 +1,6 @@
+import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
 import { SignalProp } from "../../animation/signal";
+import { ThreadGenerator } from "../../animation/Thread";
 import { Color, SolidColorInput } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -24,6 +26,8 @@ export interface SvgOptions extends ShapeOptions {
   fit?: MediaFit;
   /** Supersampling resolution scale for crisp rasterization (clamped to max 4096px). @default 2 */
   resolution?: number;
+  /** Progressive reveal progress (`0..1`) from left-to-right for `.draw()` animations. @default 1 */
+  drawProgress?: SignalProp<number>;
 }
 
 const SVG_VERT = /* glsl */ `#version 300 es
@@ -62,6 +66,7 @@ uniform float uOpacity;
 uniform int uHasTex;
 uniform int uUseTint;
 uniform vec4 uTint;
+uniform float uDrawProgress;
 
 out vec4 fragColor;
 
@@ -77,6 +82,11 @@ void main() {
   float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
 
   float fillMask = 1.0 - smoothstep(-aa, aa, d);
+  // Progressive left-to-right reveal driven by svg.draw()
+  if (uDrawProgress < 0.999) {
+    float reveal = smoothstep(uDrawProgress + 0.04, uDrawProgress - 0.04, vUv.x);
+    fillMask *= reveal;
+  }
   vec4 sampleCol = vec4(0.0);
   if (uHasTex == 1) {
     vec2 uv = (vUv - 0.5) * uUVScale + 0.5;
@@ -124,10 +134,7 @@ function getSvgGPU(ctx: GLContext): SvgGPU {
     "static",
   );
   const ibo = ctx.buffer("index", new Uint16Array([0, 1, 2, 0, 2, 3]), "static");
-  const vao = ctx
-    .vertexArray()
-    .setAttribute(0, { buffer: vbo, size: 2 })
-    .setIndexBuffer(ibo);
+  const vao = ctx.vertexArray().setAttribute(0, { buffer: vbo, size: 2 }).setIndexBuffer(ibo);
   gpu = { program: ctx.program(SVG_VERT, SVG_FRAG), vao };
   svgCache.set(ctx, gpu);
   return gpu;
@@ -143,7 +150,10 @@ function parseSvgIntrinsicSize(markup: string): [number, number] {
   }
   const vbMatch = markup.match(/\bviewBox\s*=\s*["']([^"']+)["']/i);
   if (vbMatch) {
-    const parts = vbMatch[1].trim().split(/[\s,]+/).map(Number);
+    const parts = vbMatch[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
     if (parts.length >= 4 && parts[2] > 0 && parts[3] > 0) return [parts[2], parts[3]];
   }
   return [200, 200];
@@ -188,6 +198,7 @@ export class Svg extends Shape {
   private _height: SignalProp<number> | null;
   private _tint: SignalProp<SolidColorInput | null>;
   private _radius: SignalProp<number>;
+  private _drawProgress: SignalProp<number>;
   fit: MediaFit;
   resolution: number;
 
@@ -209,6 +220,7 @@ export class Svg extends Shape {
     this._height = options.height ?? null;
     this._tint = options.tint ?? null;
     this._radius = options.radius ?? 0;
+    this._drawProgress = options.drawProgress ?? 1;
     this.fit = options.fit ?? "contain";
     this.resolution = options.resolution ?? 2;
     this.syncSource();
@@ -279,6 +291,69 @@ export class Svg extends Shape {
 
   get loaded(): boolean {
     return this._loaded;
+  }
+
+  get drawProgress(): number {
+    return typeof this._drawProgress === "function" ? this._drawProgress() : this._drawProgress;
+  }
+
+  set drawProgress(value: SignalProp<number>) {
+    this._drawProgress = value;
+  }
+
+  /** Smoothly reveals the SVG left-to-right (`0 → 1`). */
+  *drawReveal(duration = 1.0, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
+    const prevOpacity = this.opacity;
+    this.opacity = 1;
+    this.drawProgress = 0;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.drawProgress = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      elapsed += yield;
+    }
+    this.drawProgress = 1;
+    this.opacity = prevOpacity === 0 ? 1 : prevOpacity;
+  }
+
+  /** Smoothly transitions the SVG `tint` color via `Color.lerp()`. */
+  *tintTo(
+    target: SolidColorInput,
+    duration = 0.6,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const from = this.tint ?? "#ffffff";
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.tint = Color.lerp(from, target, ease(clamp01(elapsed / Math.max(1e-6, duration))));
+      elapsed += yield;
+    }
+    this.tint = target;
+  }
+
+  /** Subtle uniform attention pulse on this SVG. */
+  *pulse(peakScale = 1.25, duration = 0.45): ThreadGenerator {
+    const sx = this.scale.x();
+    const sy = this.scale.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = clamp01(elapsed / Math.max(1e-6, duration));
+      const f = 1 + (peakScale - 1) * Math.sin(p * Math.PI);
+      this.scale.set(sx * f, sy * f, this.scale.z());
+      elapsed += yield;
+    }
+    this.scale.set(sx, sy, this.scale.z());
+  }
+
+  /** Spins the SVG cleanly around the Z axis. */
+  *spin(turns = 1, duration = 1.0, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
+    const rz = this.rotation.z();
+    const target = rz + turns * 360;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.rotation.z(lerp(rz, target, ease(clamp01(elapsed / Math.max(1e-6, duration)))));
+      elapsed += yield;
+    }
+    this.rotation.z(target);
   }
 
   /** Resolves once the SVG markup/URL finishes rasterizing. */
@@ -394,6 +469,7 @@ export class Svg extends Shape {
     worldOpacity = this.opacity,
   ): void {
     const hasTex = this.ensureTexture(ctx);
+    if (!hasTex && this.lineWidth <= 0) return;
     const w = this.width;
     const h = this.height;
     const { program, vao } = getSvgGPU(ctx);
@@ -403,10 +479,8 @@ export class Svg extends Shape {
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
-    if (hasTex && this.texture) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, hasTex && this.texture ? this.texture : null);
     program.setUniforms({
       uMVP: this.mvp,
       uQuadSize: [w + pad, h + pad],
@@ -420,6 +494,7 @@ export class Svg extends Shape {
       uHasTex: hasTex ? 1 : 0,
       uUseTint: tint ? 1 : 0,
       uTint: tint ? Color.toRGBA(tint) : [1, 1, 1, 1],
+      uDrawProgress: this.drawProgress,
     });
     vao.bind();
     gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);

@@ -85,6 +85,12 @@ uniform float uGrayscale;
 uniform float uSepia;
 uniform float uInvert;
 uniform float uHue;
+uniform float uPixelate;
+uniform float uScanlines;
+uniform float uPosterize;
+uniform float uBarrel;
+uniform float uDuotone;
+uniform float uRgbShift;
 uniform float uHasBloom;
 uniform float uPreserveAlpha;
 
@@ -105,6 +111,19 @@ vec3 hueRotate(vec3 col, float angleRad) {
 void main() {
   vec2 uv = vUv;
 
+  // 0. Lens Barrel / Pincushion Distortion (-1..1)
+  if (abs(uBarrel) > 0.001) {
+    vec2 centered = uv - 0.5;
+    float r2 = dot(centered, centered);
+    uv = 0.5 + centered * (1.0 + uBarrel * 1.15 * r2);
+  }
+
+  // 0b. Pixelate / Mosaic block sampling (0..1)
+  if (uPixelate > 0.001) {
+    float blocks = mix(360.0, 22.0, clamp(uPixelate, 0.0, 1.0));
+    uv = floor(uv * blocks) / blocks + 0.5 / blocks;
+  }
+
   // 1. Glitch: horizontal slice jitter
   float glitchShift = 0.0;
   if (uGlitch > 0.001) {
@@ -115,18 +134,18 @@ void main() {
     uv.x = clamp(uv.x + glitchShift, 0.0, 1.0);
   }
 
-  // 2. Chromatic Aberration
+  // 2. Chromatic Aberration + Directional RGB Shift
   float caAmount = uChromatic * 0.012 + abs(glitchShift) * 0.45;
-  vec2 dir = (uv - 0.5) * caAmount;
+  vec2 dir = (uv - 0.5) * caAmount + vec2(uRgbShift * 0.016, 0.0);
 
   vec4 base;
-  if (caAmount > 0.0001) {
+  if (length(dir) > 0.0001) {
     vec4 sr = texture(uTex, clamp(uv + dir, 0.0, 1.0));
-    vec4 sg = texture(uTex, uv);
+    vec4 sg = texture(uTex, clamp(uv, 0.0, 1.0));
     vec4 sb = texture(uTex, clamp(uv - dir, 0.0, 1.0));
     base = vec4(sr.r, sg.g, sb.b, max(sg.a, max(sr.a, sb.a)));
   } else {
-    base = texture(uTex, uv);
+    base = texture(uTex, clamp(uv, 0.0, 1.0));
   }
 
   vec3 color = base.rgb;
@@ -165,8 +184,23 @@ void main() {
   if (uInvert > 0.001) {
     color = mix(color, 1.0 - clamp(color, 0.0, 1.0), clamp(uInvert, 0.0, 1.0));
   }
+  if (uPosterize > 0.001) {
+    float levels = mix(24.0, 3.0, clamp(uPosterize, 0.0, 1.0));
+    color = floor(clamp(color, 0.0, 1.0) * levels + 0.5) / levels;
+  }
+  if (uDuotone > 0.001) {
+    float dLuma = clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    vec3 duo = mix(vec3(0.06, 0.14, 0.36), vec3(0.96, 0.45, 0.72), dLuma);
+    color = mix(color, duo, clamp(uDuotone, 0.0, 1.0));
+  }
 
-  // 5. Film Grain
+  // 5. Scanlines (CRT horizontal bars)
+  if (uScanlines > 0.001) {
+    float line = 0.5 + 0.5 * sin(vUv.y * 540.0 * 3.14159265);
+    color *= mix(1.0, 0.65 + 0.35 * line, clamp(uScanlines, 0.0, 1.0));
+  }
+
+  // 6. Film Grain
   if (uGrain > 0.001) {
     float n = hash12(uv * 512.0 + fract(uTime * 13.37) * 100.0) - 0.5;
     color += n * uGrain * 0.25;
@@ -223,6 +257,8 @@ interface PostGPU {
 const postGpuCache = new WeakMap<GLContext, PostGPU>();
 
 function getPostGPU(ctx: GLContext, width: number, height: number): PostGPU {
+  const bw = Math.max(1, Math.round(width * 0.25));
+  const bh = Math.max(1, Math.round(height * 0.25));
   let cached = postGpuCache.get(ctx);
   if (!cached) {
     const vbo = ctx.buffer(
@@ -239,18 +275,32 @@ function getPostGPU(ctx: GLContext, width: number, height: number): PostGPU {
       vao,
       ping: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
       pong: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
-      bloomPing: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
-      bloomPong: new Framebuffer(ctx, { width, height, samples: 0, depth: false, linear: true }),
+      bloomPing: new Framebuffer(ctx, { width: bw, height: bh, samples: 0, depth: false, linear: true }),
+      bloomPong: new Framebuffer(ctx, { width: bw, height: bh, samples: 0, depth: false, linear: true }),
     };
     postGpuCache.set(ctx, cached);
   }
   cached.ping.resize(width, height, 0);
   cached.pong.resize(width, height, 0);
-  const bw = Math.max(1, Math.round(width * 0.25));
-  const bh = Math.max(1, Math.round(height * 0.25));
   cached.bloomPing.resize(bw, bh, 0);
   cached.bloomPong.resize(bw, bh, 0);
   return cached;
+}
+
+/** Disposes cached fullscreen post-processing FBOs and shaders for a `GLContext`. */
+export function disposePostProcess(ctx: GLContext): void {
+  const cached = postGpuCache.get(ctx);
+  if (!cached) return;
+  cached.ping.dispose();
+  cached.pong.dispose();
+  cached.bloomPing.dispose();
+  cached.bloomPong.dispose();
+  cached.bright.dispose();
+  cached.gauss.dispose();
+  cached.composite.dispose();
+  cached.mask.dispose();
+  cached.vao.dispose();
+  postGpuCache.delete(ctx);
 }
 
 /**
@@ -270,6 +320,12 @@ export class PostProcess {
   readonly sepiaSignal = new Signal(0);
   readonly invertSignal = new Signal(0);
   readonly hueSignal = new Signal(0);
+  readonly pixelateSignal = new Signal(0);
+  readonly scanlinesSignal = new Signal(0);
+  readonly posterizeSignal = new Signal(0);
+  readonly barrelSignal = new Signal(0);
+  readonly duotoneSignal = new Signal(0);
+  readonly rgbShiftSignal = new Signal(0);
 
   readonly bloom: NumberSignal<this>;
   readonly grain: NumberSignal<this>;
@@ -284,6 +340,12 @@ export class PostProcess {
   readonly sepia: NumberSignal<this>;
   readonly invert: NumberSignal<this>;
   readonly hue: NumberSignal<this>;
+  readonly pixelate: NumberSignal<this>;
+  readonly scanlines: NumberSignal<this>;
+  readonly posterize: NumberSignal<this>;
+  readonly barrel: NumberSignal<this>;
+  readonly duotone: NumberSignal<this>;
+  readonly rgbShift: NumberSignal<this>;
 
   constructor() {
     this.bloom = this.bloomSignal.accessor(this);
@@ -299,6 +361,12 @@ export class PostProcess {
     this.sepia = this.sepiaSignal.accessor(this);
     this.invert = this.invertSignal.accessor(this);
     this.hue = this.hueSignal.accessor(this);
+    this.pixelate = this.pixelateSignal.accessor(this);
+    this.scanlines = this.scanlinesSignal.accessor(this);
+    this.posterize = this.posterizeSignal.accessor(this);
+    this.barrel = this.barrelSignal.accessor(this);
+    this.duotone = this.duotoneSignal.accessor(this);
+    this.rgbShift = this.rgbShiftSignal.accessor(this);
   }
 
   /** Resets all effects and filters to neutral defaults. */
@@ -316,6 +384,12 @@ export class PostProcess {
     this.sepiaSignal.set(0);
     this.invertSignal.set(0);
     this.hueSignal.set(0);
+    this.pixelateSignal.set(0);
+    this.scanlinesSignal.set(0);
+    this.posterizeSignal.set(0);
+    this.barrelSignal.set(0);
+    this.duotoneSignal.set(0);
+    this.rgbShiftSignal.set(0);
   }
 
   /** Returns `true` when at least one effect or filter differs from its neutral default. */
@@ -333,7 +407,13 @@ export class PostProcess {
       this.grayscaleSignal.get() > 0.001 ||
       this.sepiaSignal.get() > 0.001 ||
       this.invertSignal.get() > 0.001 ||
-      Math.abs(this.hueSignal.get()) > 0.01
+      Math.abs(this.hueSignal.get()) > 0.01 ||
+      this.pixelateSignal.get() > 0.001 ||
+      this.scanlinesSignal.get() > 0.001 ||
+      this.posterizeSignal.get() > 0.001 ||
+      Math.abs(this.barrelSignal.get()) > 0.001 ||
+      this.duotoneSignal.get() > 0.001 ||
+      Math.abs(this.rgbShiftSignal.get()) > 0.001
     );
   }
 
@@ -503,6 +583,12 @@ export class PostProcess {
       uSepia: this.sepiaSignal.get(),
       uInvert: this.invertSignal.get(),
       uHue: this.hueSignal.get(),
+      uPixelate: this.pixelateSignal.get(),
+      uScanlines: this.scanlinesSignal.get(),
+      uPosterize: this.posterizeSignal.get(),
+      uBarrel: this.barrelSignal.get(),
+      uDuotone: this.duotoneSignal.get(),
+      uRgbShift: this.rgbShiftSignal.get(),
       uHasBloom: hasBloom ? 1 : 0,
       uPreserveAlpha: preserveAlpha ? 1 : 0,
     });

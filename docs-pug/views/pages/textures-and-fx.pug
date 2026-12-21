@@ -1,0 +1,30 @@
+extends ../layout.pug
+
+block content
+  div(class="text-xs font-bold uppercase tracking-wider text-sky-500 mb-2") Textures &amp; 3D
+  h1(class="text-4xl font-extrabold tracking-tight mb-4") Textures, Blend Modes &amp; Shaders
+  p(class="text-lg text-slate-600 dark:text-slate-400 mb-6") Pre-built procedural textures, PBR map composition, animated GLSL noise, 12 composite modes, and isolated per-shape effects.
+
+  h2(class="text-2xl font-bold mt-8 mb-3") Pre-built Textures Library
+  +table(
+    ["Helper", "Description"],
+    [
+      ["Textures.checker / grid / stripes", "Geometric patterns (custom width, height, colorA, colorB, scale)."],
+      ["Textures.radialGlow", "Soft radial gradient glow canvas."],
+      ["Textures.noise / plasma", "Smooth 4-octave FBM noise and colorful plasma swirl."],
+      ["Textures.wood / marble", "Organic wood grain and turbulent veined marble."],
+      ["Textures.brushedMetal / carbonFiber", "Anisotropic metal streaks and woven carbon fiber."],
+      ["Textures.heightToNormalMap(canvas, strength?)", "Converts grayscale bump/height canvas into tangent-space RGB normal map."],
+      ["Textures.fromMaps(bundle)", "Builds a 3D Material from colorMap, bumpMap, normalMap, roughnessMap, metalnessMap, aoMap, emissiveMap."],
+      ["Textures.noiseShader", "60fps GPU animated FBM noise GLSL ES 3.00 fragment shader."],
+    ]
+  )
+
+  h2(class="text-2xl font-bold mt-10 mb-3") Applying Textures to 2D Shapes &amp; Text
+  +code("ts", 'const card = new Rect({ width: 320, height: 190, radius: 22, fillTexture: Textures.marble() });\nconst orb  = new Circle({ radius: 90, fillTexture: Textures.plasma() });\nconst txt  = new Txt({ text: "GOLD", fontSize: 110, fillTexture: Textures.brushedMetal({ colorA: "#92400e", colorB: "#fde68a" }) });')
+
+  h2(class="text-2xl font-bold mt-10 mb-3") Animated Noise Shader
+  +code("ts", 'const bg = new Rect({\n  width: 1920, height: 1080, renderOrder: -10,\n  shaders: {\n    fragment: Textures.noiseShader,\n    uniforms: { uSpeed: 0.45, uScale: 4.5, uColorA: new Color("#070b14"), uColorB: new Color("#38bdf8") },\n  },\n});')
+
+  h2(class="text-2xl font-bold mt-10 mb-3") 12 Composite / Blend Modes
+  p(class="text-sm text-slate-600 dark:text-slate-400") Use #[code.inline blendMode] or #[code.inline composite]: #[code.inline normal], #[code.inline add], #[code.inline multiply], #[code.inline screen], #[code.inline subtract], #[code.inline darken], #[code.inline lighten], #[code.inline xor], #[code.inline source-in], #[code.inline source-out], #[code.inline destination-in], #[code.inline destination-out].

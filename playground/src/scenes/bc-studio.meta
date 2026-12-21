@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "shared": {
+    "background": "#0b1120",
+    "size": [
+      1920,
+      1080
+    ],
+    "range": [
+      null,
+      null
+    ]
+  },
+  "preview": {
+    "fps": 60,
+    "scale": 2
+  },
+  "rendering": {
+    "fps": 60,
+    "scale": 1,
+    "codec": "vp9",
+    "bitrateMbps": 24
+  },
+  "hud": {
+    "visible": true,
+    "grid": false,
+    "safeArea": false
+  },
+  "webgl": {
+    "msaaSamples": 0,
+    "depthTest": true,
+    "alphaBlend": true,
+    "cullFace": false
+  },
+  "timeline": {
+    "zoom": 0.572,
+    "height": 152
+  },
+  "audio": {},
+  "scenes": {
+    "features-showcase": {
+      "timeEvents": {}
+    },
+    "cylinder-to-utube": {
+      "timeEvents": {}
+    },
+    "projectile-physics": {
+      "timeEvents": {
+        "impact": 0.47310858699186653,
+        "apex": 0.8917859519351388
+      }
+    }
+  }
+}
