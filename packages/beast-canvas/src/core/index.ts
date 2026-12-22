@@ -22,9 +22,12 @@ export {
   isWebGPUSupported,
   WebGPUBufferUsage,
   WebGPUContext,
+  WebGPUShaderStage,
   WebGPUTextureUsage,
 } from "./WebGPUContext";
 export type { WebGPUContextOptions } from "./WebGPUContext";
+export { DualBackendCompositor } from "./DualBackendCompositor";
+export type { DualBackendCompositorOptions } from "./DualBackendCompositor";
 export { createBackend, resolveBackend } from "./backend";
 export type { BackendInstance, BackendOptions } from "./backend";
 export { createEngine } from "./engine";

@@ -33,8 +33,19 @@ export interface GPUBindGroupLike {
   readonly __brand?: "GPUBindGroup";
 }
 
+export interface GPUComputePipelineLike {
+  getBindGroupLayout(index: number): unknown;
+}
+
 export interface GPURenderPipelineLike {
   getBindGroupLayout(index: number): unknown;
+}
+
+export interface GPUComputePassEncoderLike {
+  setPipeline(pipeline: GPUComputePipelineLike): void;
+  setBindGroup(index: number, bindGroup: GPUBindGroupLike): void;
+  dispatchWorkgroups(workgroupCountX: number, workgroupCountY?: number, workgroupCountZ?: number): void;
+  end(): void;
 }
 
 export interface GPURenderPassEncoderLike {
@@ -48,6 +59,7 @@ export interface GPURenderPassEncoderLike {
 }
 
 export interface GPUCommandEncoderLike {
+  beginComputePass?(descriptor?: { label?: string }): GPUComputePassEncoderLike;
   beginRenderPass(descriptor: {
     colorAttachments: Array<{
       view: GPUTextureViewLike;
@@ -85,6 +97,7 @@ export interface GPUDeviceLike {
     entries: Array<{ binding: number; resource: { buffer: GPUBufferLike } }>;
   }): GPUBindGroupLike;
   createRenderPipeline(descriptor: Record<string, unknown>): GPURenderPipelineLike;
+  createComputePipeline?(descriptor: Record<string, unknown>): GPUComputePipelineLike;
   createCommandEncoder(): GPUCommandEncoderLike;
   destroy(): void;
 }
@@ -100,10 +113,18 @@ export interface GPUNavigatorLike {
 
 /** Standard WebGPU bit flags (avoids depending on global `GPUBufferUsage` / `GPUTextureUsage`). */
 export const WebGPUBufferUsage = {
-  VERTEX: 0x0020,
-  INDEX: 0x0010,
-  UNIFORM: 0x0040,
+  COPY_SRC: 0x0004,
   COPY_DST: 0x0008,
+  INDEX: 0x0010,
+  VERTEX: 0x0020,
+  UNIFORM: 0x0040,
+  STORAGE: 0x0080,
+} as const;
+
+export const WebGPUShaderStage = {
+  VERTEX: 0x1,
+  FRAGMENT: 0x2,
+  COMPUTE: 0x4,
 } as const;
 
 export const WebGPUTextureUsage = {

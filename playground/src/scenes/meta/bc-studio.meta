@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "shared": {
+    "background": "#0b1120",
+    "size": [
+      1920,
+      1080
+    ],
+    "range": [
+      null,
+      null
+    ]
+  },
+  "preview": {
+    "fps": 60,
+    "scale": 2
+  },
+  "rendering": {
+    "fps": 60,
+    "scale": 1,
+    "codec": "av1",
+    "bitrateMbps": 25
+  },
+  "hud": {
+    "visible": false,
+    "grid": false,
+    "safeArea": false,
+    "nulls": false,
+    "objects": false,
+    "axes": false
+  },
+  "webgl": {
+    "msaaSamples": 4,
+    "depthTest": true,
+    "alphaBlend": true,
+    "cullFace": false
+  },
+  "timeline": {
+    "zoom": 1,
+    "height": 152
+  },
+  "audio": {},
+  "scenes": {
+    "webgpu-particles": {
+      "timeEvents": {}
+    },
+    "morph-metaballs-constraints": {
+      "timeEvents": {}
+    },
+    "mograph-universe": {
+      "timeEvents": {}
+    },
+    "3d-cube-waves": {
+      "timeEvents": {}
+    },
+    "procedural-mograph": {
+      "timeEvents": {}
+    }
+  }
+}
