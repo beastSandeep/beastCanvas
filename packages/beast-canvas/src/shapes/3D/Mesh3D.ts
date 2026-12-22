@@ -11,6 +11,22 @@ import {
   resolveViewMode,
 } from "../../renderer/Lighting";
 import { Shape, ShapeOptions } from "../Shape";
+import {
+  bendMesh,
+  bulgeMesh,
+  DeformAxis,
+  shearMesh,
+  taperMesh,
+  twistMesh,
+  waveMesh,
+} from "./deform";
+import {
+  fragmentMesh,
+  morphGeometry,
+  offsetGeometry,
+  splitGeometry,
+  subdivideMesh,
+} from "../transform/meshOps";
 
 export interface MeshGeometry {
   /** Interleaved vertices: `[px, py, pz, nx, ny, nz, u, v, ...]`. */
@@ -424,6 +440,63 @@ export class Mesh3D extends Shape {
     this.geometry = geometry;
     this.geomDirty = true;
     return this;
+  }
+
+  /** Subdivides this mesh's triangles in-place for smoother bends, twists, and waves. */
+  subdivide(levels = 1): this {
+    return this.setGeometry(subdivideMesh(this.geometry, levels));
+  }
+
+  /** Morphs this mesh smoothly toward `target` geometry (`t ∈ [0, 1]`). */
+  morphTo(target: MeshGeometry | Mesh3D, t: number): this {
+    const tgt = target instanceof Mesh3D ? target.geometry : target;
+    return this.setGeometry(morphGeometry(this.geometry, tgt, t));
+  }
+
+  /** Inflates or shrinks vertices along smooth normals. */
+  offset(distance = 12): this {
+    return this.setGeometry(offsetGeometry(this.geometry, distance));
+  }
+
+  /** Detaches & explodes triangles outward along face normals with deterministic scatter. */
+  fragment(amount = 40, seed = 1337): this {
+    return this.setGeometry(fragmentMesh(this.geometry, amount, seed));
+  }
+
+  /** Bends this mesh smoothly along `axis`. */
+  bend(angleDeg: number, axis: DeformAxis = "x"): this {
+    return this.setGeometry(bendMesh(this.geometry, angleDeg, axis));
+  }
+
+  /** Twists this mesh smoothly around `axis`. */
+  twist(angleDeg: number, axis: DeformAxis = "y"): this {
+    return this.setGeometry(twistMesh(this.geometry, angleDeg, axis));
+  }
+
+  /** Shears this mesh along X/Z. */
+  shear(amountX: number, amountZ = 0): this {
+    return this.setGeometry(shearMesh(this.geometry, amountX, amountZ));
+  }
+
+  /** Tapers this mesh linearly along `axis`. */
+  taper(factor: number, axis: DeformAxis = "y"): this {
+    return this.setGeometry(taperMesh(this.geometry, factor, axis));
+  }
+
+  /** Applies sinusoidal wave displacement. */
+  wave(amplitude: number, frequency = 3, phase = 0): this {
+    return this.setGeometry(waveMesh(this.geometry, amplitude, frequency, phase));
+  }
+
+  /** Bulges or pinches vertices radially from origin. */
+  bulge(strength: number, radius = 0): this {
+    return this.setGeometry(bulgeMesh(this.geometry, strength, radius));
+  }
+
+  /** Splits this mesh into two new `Mesh3D` halves along `axis` at `value`. */
+  split(axis: DeformAxis = "x", value = 0): [Mesh3D, Mesh3D] {
+    const [a, b] = splitGeometry(this.geometry, axis, value);
+    return [new Mesh3D(a, { size: 0, fill: this.fill }), new Mesh3D(b, { size: 0, fill: this.fill })];
   }
 
   /** Creates a `Mesh3D` synchronously from Wavefront `.OBJ` text. */

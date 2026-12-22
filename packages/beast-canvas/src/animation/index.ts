@@ -14,7 +14,7 @@ export type { CallableSignal, NumberSignal, Reference, SignalProp, TweenGenerato
 export { clamp, colorSignal, computed, getDecoratedSignals, initial, signal } from "./decorators";
 export { evaluateBezierPoint, evaluateBezierTangent, followPath, springTo } from "./motion";
 export type { FollowPathOptions, SpringToOptions } from "./motion";
-export { all, animateAxis, any, chain, loop, sequence, tweenTo, waitFor } from "./flow";
+export { all, animateAxis, any, chain, loop, play, sequence, tweenTo, waitFor } from "./flow";
 export type { AxisAccessor } from "./flow";
 export { setActiveTimeEventTracker, TimeEventTracker, waitUntil } from "./timeEvents";
 export type { TimeEventRecord } from "./timeEvents";

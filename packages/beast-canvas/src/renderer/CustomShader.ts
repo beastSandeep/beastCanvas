@@ -134,6 +134,7 @@ export function runCustomShader(
   timeSeconds: number,
   deltaTime = 1 / 60,
   framerate = 60,
+  destinationTex: WebGLTexture | null = null,
 ): void {
   const gl = ctx.gl;
   const config: ShaderConfig = typeof input === "string" ? { fragment: input } : input;
@@ -152,6 +153,9 @@ export function runCustomShader(
   program.use();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, sourceTex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, destinationTex ?? sourceTex);
+  gl.activeTexture(gl.TEXTURE0);
 
   const uniforms: Record<string, UniformValue> = {
     time: timeSeconds,
@@ -160,7 +164,7 @@ export function runCustomShader(
     frame: Math.round(timeSeconds * framerate),
     resolution: [width, height],
     sourceTexture: 0,
-    destinationTexture: 0,
+    destinationTexture: 1,
     sourceMatrix: IDENTITY_MAT4,
     destinationMatrix: IDENTITY_MAT4,
   };

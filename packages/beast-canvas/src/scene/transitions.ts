@@ -47,6 +47,11 @@ function makeCurtain(color: SolidColorInput, width: number, height: number): Rec
   });
 }
 
+/** Sets/clears the active transition label on the scene so Studio UI can display it live. */
+function markTransition(scene: SceneView, label: string | null): void {
+  scene.scene.variables.set("__transition__", label ?? "");
+}
+
 /** Smoothly fades the scene in from or out to a solid color curtain. */
 export function* fadeTransition(
   scene: SceneView,
@@ -61,6 +66,7 @@ export function* fadeTransition(
     opts.height ?? 1600,
   );
   scene.add(curtain);
+  markTransition(scene, `fade (${mode})`);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
@@ -69,6 +75,7 @@ export function* fadeTransition(
   }
   curtain.opacity = mode === "in" ? 0 : 1;
   if (mode === "in") scene.remove(curtain);
+  markTransition(scene, null);
 }
 
 /** Slides a solid color curtain across the scene to reveal (`"in"`) or cover (`"out"`). */
@@ -280,25 +287,42 @@ export function transition(
   scene: SceneView,
   opts: TransitionOptions = {},
 ): ThreadGenerator {
-  switch (kind) {
-    case "slide":
-      return slideTransition(scene, opts);
-    case "wipe":
-      return wipeTransition(scene, opts);
-    case "iris":
-      return irisTransition(scene, opts);
-    case "flash":
-      return flashTransition(scene, opts);
-    case "zoom":
-      return zoomTransition(scene, opts);
-    case "glitch":
-      return glitchTransition(scene, opts);
-    case "blur":
-      return blurTransition(scene, opts);
-    case "pixelate":
-      return pixelateTransition(scene, opts);
-    case "fade":
-    default:
-      return fadeTransition(scene, opts);
-  }
+  const mode = opts.mode ?? "in";
+  return (function* () {
+    markTransition(scene, `${kind} (${mode})`);
+    try {
+      switch (kind) {
+        case "slide":
+          yield* slideTransition(scene, opts);
+          break;
+        case "wipe":
+          yield* wipeTransition(scene, opts);
+          break;
+        case "iris":
+          yield* irisTransition(scene, opts);
+          break;
+        case "flash":
+          yield* flashTransition(scene, opts);
+          break;
+        case "zoom":
+          yield* zoomTransition(scene, opts);
+          break;
+        case "glitch":
+          yield* glitchTransition(scene, opts);
+          break;
+        case "blur":
+          yield* blurTransition(scene, opts);
+          break;
+        case "pixelate":
+          yield* pixelateTransition(scene, opts);
+          break;
+        case "fade":
+        default:
+          yield* fadeTransition(scene, opts);
+          break;
+      }
+    } finally {
+      markTransition(scene, null);
+    }
+  })();
 }

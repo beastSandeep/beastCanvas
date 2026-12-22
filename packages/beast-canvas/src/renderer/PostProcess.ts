@@ -91,6 +91,10 @@ uniform float uPosterize;
 uniform float uBarrel;
 uniform float uDuotone;
 uniform float uRgbShift;
+uniform float uDissolve;
+uniform float uHalftone;
+uniform float uDither;
+uniform float uOutline;
 uniform float uHasBloom;
 uniform float uPreserveAlpha;
 
@@ -204,6 +208,47 @@ void main() {
   if (uGrain > 0.001) {
     float n = hash12(uv * 512.0 + fract(uTime * 13.37) * 100.0) - 0.5;
     color += n * uGrain * 0.25;
+  }
+
+  // 6b. Comic Halftone dot screen (0..1)
+  if (uHalftone > 0.001) {
+    float dotFreq = 95.0;
+    vec2 cell = fract(vUv * dotFreq) - 0.5;
+    float lum = dot(clamp(color, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
+    float dotMask = smoothstep(lum * 0.58, lum * 0.58 - 0.12, length(cell));
+    color = mix(color, color * (0.25 + 0.75 * dotMask), clamp(uHalftone, 0.0, 1.0));
+  }
+
+  // 6c. Ordered 4x4 Bayer Dithering (0..1)
+  if (uDither > 0.001) {
+    vec2 p = floor(mod(vUv * 360.0, 4.0));
+    float bayer = fract(dot(p, vec2(0.25, 0.5)) * 0.75);
+    float levels = 4.0;
+    vec3 quant = floor(clamp(color, 0.0, 1.0) * levels + bayer) / levels;
+    color = mix(color, quant, clamp(uDither, 0.0, 1.0));
+  }
+
+  // 6d. Sobel Contour Outline (0..1)
+  if (uOutline > 0.001) {
+    vec2 e = vec2(0.0018);
+    float lR = dot(texture(uTex, clamp(uv + vec2(e.x, 0.0), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float lL = dot(texture(uTex, clamp(uv - vec2(e.x, 0.0), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float lU = dot(texture(uTex, clamp(uv + vec2(0.0, e.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float lD = dot(texture(uTex, clamp(uv - vec2(0.0, e.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float edge = clamp(length(vec2(lR - lL, lU - lD)) * 6.0, 0.0, 1.0);
+    color = mix(color, vec3(0.22, 0.74, 0.97), edge * clamp(uOutline, 0.0, 1.0));
+  }
+
+  // 6e. Noise Dissolve with subtle glowing edge (0..1)
+  if (uDissolve > 0.001) {
+    float dn = hash12(floor(uv * 160.0));
+    float thresh = clamp(uDissolve, 0.0, 1.0);
+    if (dn < thresh) {
+      alpha = 0.0;
+      if (uPreserveAlpha < 0.5) color = vec3(0.0);
+    } else if (dn < thresh + 0.06) {
+      color = mix(color, vec3(0.22, 0.82, 1.0), 0.85);
+    }
   }
 
   // 6. Vignette (scene pass only)
@@ -326,6 +371,10 @@ export class PostProcess {
   readonly barrelSignal = new Signal(0);
   readonly duotoneSignal = new Signal(0);
   readonly rgbShiftSignal = new Signal(0);
+  readonly dissolveSignal = new Signal(0);
+  readonly halftoneSignal = new Signal(0);
+  readonly ditherSignal = new Signal(0);
+  readonly outlineSignal = new Signal(0);
 
   readonly bloom: NumberSignal<this>;
   readonly grain: NumberSignal<this>;
@@ -346,6 +395,10 @@ export class PostProcess {
   readonly barrel: NumberSignal<this>;
   readonly duotone: NumberSignal<this>;
   readonly rgbShift: NumberSignal<this>;
+  readonly dissolve: NumberSignal<this>;
+  readonly halftone: NumberSignal<this>;
+  readonly dither: NumberSignal<this>;
+  readonly outline: NumberSignal<this>;
 
   constructor() {
     this.bloom = this.bloomSignal.accessor(this);
@@ -367,6 +420,10 @@ export class PostProcess {
     this.barrel = this.barrelSignal.accessor(this);
     this.duotone = this.duotoneSignal.accessor(this);
     this.rgbShift = this.rgbShiftSignal.accessor(this);
+    this.dissolve = this.dissolveSignal.accessor(this);
+    this.halftone = this.halftoneSignal.accessor(this);
+    this.dither = this.ditherSignal.accessor(this);
+    this.outline = this.outlineSignal.accessor(this);
   }
 
   /** Resets all effects and filters to neutral defaults. */
@@ -390,6 +447,10 @@ export class PostProcess {
     this.barrelSignal.set(0);
     this.duotoneSignal.set(0);
     this.rgbShiftSignal.set(0);
+    this.dissolveSignal.set(0);
+    this.halftoneSignal.set(0);
+    this.ditherSignal.set(0);
+    this.outlineSignal.set(0);
   }
 
   /** Returns `true` when at least one effect or filter differs from its neutral default. */
@@ -413,7 +474,11 @@ export class PostProcess {
       this.posterizeSignal.get() > 0.001 ||
       Math.abs(this.barrelSignal.get()) > 0.001 ||
       this.duotoneSignal.get() > 0.001 ||
-      Math.abs(this.rgbShiftSignal.get()) > 0.001
+      Math.abs(this.rgbShiftSignal.get()) > 0.001 ||
+      this.dissolveSignal.get() > 0.001 ||
+      this.halftoneSignal.get() > 0.001 ||
+      this.ditherSignal.get() > 0.001 ||
+      this.outlineSignal.get() > 0.001
     );
   }
 
@@ -589,6 +654,10 @@ export class PostProcess {
       uBarrel: this.barrelSignal.get(),
       uDuotone: this.duotoneSignal.get(),
       uRgbShift: this.rgbShiftSignal.get(),
+      uDissolve: this.dissolveSignal.get(),
+      uHalftone: this.halftoneSignal.get(),
+      uDither: this.ditherSignal.get(),
+      uOutline: this.outlineSignal.get(),
       uHasBloom: hasBloom ? 1 : 0,
       uPreserveAlpha: preserveAlpha ? 1 : 0,
     });

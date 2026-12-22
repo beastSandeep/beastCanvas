@@ -85,6 +85,7 @@ export class Renderer {
   private resolveFbo: Framebuffer | null = null;
   private shapeFbo: Framebuffer | null = null;
   private maskFbo: Framebuffer | null = null;
+  private bgCopyFbo: Framebuffer | null = null;
 
   constructor(
     private ctx: GLContext,
@@ -131,6 +132,8 @@ export class Renderer {
     this.shapeFbo = null;
     this.maskFbo?.dispose();
     this.maskFbo = null;
+    this.bgCopyFbo?.dispose();
+    this.bgCopyFbo = null;
     this.shadowMap?.dispose();
     this.shadowMap = null;
     disposePostProcess(this.ctx);
@@ -231,6 +234,21 @@ export class Renderer {
     const collect = (shape: Shape, parentMatrix: Matrix4 | null, parentOpacity: number): void => {
       // Sync reactive axis getters before visibility culling so hidden nodes stay live
       shape.syncReactiveProps();
+      // Auto-evaluate procedural Cloners/Grids so moving a Null updates them with zero loop code
+      const proc = shape as unknown as {
+        autoEvaluate?: boolean;
+        evaluate?: (ctx: { time: number; frame: number; fps: number; deltaTime: number; width: number; height: number }) => void;
+      };
+      if (proc.autoEvaluate && typeof proc.evaluate === "function") {
+        proc.evaluate({
+          time: timeSeconds,
+          frame: Math.round(timeSeconds * 60),
+          fps: 60,
+          deltaTime: 1 / 60,
+          width: this.ctx.width,
+          height: this.ctx.height,
+        });
+      }
       const worldOpacity = parentOpacity * shape.opacity;
       const isVisible = shape.visible && worldOpacity > 0;
       this.debug.recordShape(isVisible);
@@ -430,10 +448,32 @@ export class Renderer {
             item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
             this.debug.recordDrawCall();
 
+            // Snapshot the already-drawn scene behind this shape into bgCopyFbo for true refraction/blur
+            let bgTex: WebGLTexture | null = null;
+            if (!this.bgCopyFbo) {
+              this.bgCopyFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: false, linear: true });
+            }
+            if (this.bgCopyFbo.resize(pw, ph, 0)) {
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, activeMainFbo ? activeMainFbo.handle : null);
+              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.bgCopyFbo.handle);
+              gl.blitFramebuffer(0, 0, pw, ph, 0, 0, pw, ph, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+              bgTex = this.bgCopyFbo.texture;
+            }
+
             if (activeMainFbo) activeMainFbo.bind();
             else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             applyBlendMode(item.shape.blendMode);
-            runCustomShader(this.ctx, item.shape.shaders!, this.shapeFbo.texture!, pw, ph, timeSeconds);
+            runCustomShader(
+              this.ctx,
+              item.shape.shaders!,
+              this.shapeFbo.texture!,
+              pw,
+              ph,
+              timeSeconds,
+              1 / 60,
+              60,
+              bgTex,
+            );
             applyBlendMode("normal");
             applyPipelineState();
             gl.depthMask(!item.opaque ? false : true);

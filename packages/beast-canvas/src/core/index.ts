@@ -18,6 +18,22 @@ export type {
 
 export { GLContext } from "./GLContext";
 export type { GLContextOptions } from "./GLContext";
+export {
+  isWebGPUSupported,
+  WebGPUBufferUsage,
+  WebGPUContext,
+  WebGPUTextureUsage,
+} from "./WebGPUContext";
+export type { WebGPUContextOptions } from "./WebGPUContext";
+export { createBackend, resolveBackend } from "./backend";
+export type { BackendInstance, BackendOptions } from "./backend";
+export { createEngine } from "./engine";
+export type {
+  CreateEngineOptions,
+  EngineStats,
+  RenderBackendContext,
+  RenderEngine,
+} from "./engine";
 export { Program } from "./Program";
 export { VertexArray } from "./VertexArray";
 export type { AttributeLayout } from "./VertexArray";
@@ -25,6 +41,8 @@ export { Texture2D } from "./Texture2D";
 export type { Texture2DOptions, TextureFilter, TextureSource, TextureWrap } from "./Texture2D";
 export { Material, MATERIAL_GLSL } from "./Material";
 export type { MaterialMapSlot, MaterialOptions, TextureMapInput } from "./Material";
+export { GLASS_FRAGMENT_SHADER, GlassMaterial } from "./GlassMaterial";
+export type { GlassMaterialOptions } from "./GlassMaterial";
 export { Textures } from "./Textures";
 export type { ProceduralTextureOptions, TextureMapsBundle } from "./Textures";
 export { Framebuffer } from "./Framebuffer";

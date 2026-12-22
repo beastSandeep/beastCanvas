@@ -30,3 +30,6 @@ Thumbs.db
 **/**.png
 **/**.jpg
 **/**.mp3
+
+# Standalone docs site (hosted in separate repo: beastCanvas_docs)
+docs-pug/

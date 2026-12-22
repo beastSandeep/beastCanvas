@@ -198,6 +198,117 @@ export class Camera extends Transform {
     this.fov = 45;
   }
 
+  /**
+   * Orbits the camera spherically around `target` (defaults to current `this.target` or origin `[0, 0, 0]`).
+   * Keeps pitch clamped to `[-89°, 89°]` so the camera never flips upside down.
+   */
+  orbitBy(
+    deltaYawDeg: number,
+    deltaPitchDeg: number,
+    distance?: number,
+    target?: [number, number, number],
+  ): this {
+    const tx = target ? target[0] : this.target ? this.target.x() : 0;
+    const ty = target ? target[1] : this.target ? this.target.y() : 0;
+    const tz = target ? target[2] : this.target ? this.target.z() : 0;
+    this.target = new Vector3(tx, ty, tz);
+
+    const dx = this.position.x() - tx;
+    const dy = this.position.y() - ty;
+    const dz = this.position.z() - tz;
+    const r = Math.max(10, distance ?? Math.hypot(dx, dy, dz));
+    const yaw = Math.atan2(dx, dz) - (deltaYawDeg * Math.PI) / 180;
+    const pitch = Math.max(
+      (-89 * Math.PI) / 180,
+      Math.min((89 * Math.PI) / 180, Math.asin(Math.max(-1, Math.min(1, dy / r))) + (deltaPitchDeg * Math.PI) / 180),
+    );
+    const cosP = Math.cos(pitch);
+    this.position.set(tx + r * cosP * Math.sin(yaw), ty + r * Math.sin(pitch), tz + r * cosP * Math.cos(yaw));
+    return this;
+  }
+
+  /**
+   * Pans both the camera position and its `target` along the camera's local right/up axes.
+   */
+  panBy(deltaX: number, deltaY: number): this {
+    const tx = this.target ? this.target.x() : 0;
+    const ty = this.target ? this.target.y() : 0;
+    const tz = this.target ? this.target.z() : 0;
+    const fx = tx - this.position.x();
+    const fy = ty - this.position.y();
+    const fz = tz - this.position.z();
+    const fLen = Math.hypot(fx, fy, fz) || 1;
+    const fwdX = fx / fLen;
+    const fwdY = fy / fLen;
+    const fwdZ = fz / fLen;
+    // right = normalize(cross(fwd, up(0,1,0)))
+    let rx = -fwdZ;
+    let rz = fwdX;
+    const rLen = Math.hypot(rx, rz) || 1;
+    rx /= rLen;
+    rz /= rLen;
+    // up = cross(right, fwd)
+    const ux = -rz * fwdY;
+    const uy = rz * fwdX - rx * fwdZ;
+    const uz = rx * fwdY;
+
+    const ox = -rx * deltaX + ux * deltaY;
+    const oy = uy * deltaY;
+    const oz = -rz * deltaX + uz * deltaY;
+    this.position.set(this.position.x() + ox, this.position.y() + oy, this.position.z() + oz);
+    this.target = new Vector3(tx + ox, ty + oy, tz + oz);
+    return this;
+  }
+
+  /** Moves the camera closer (`delta < 0`) or farther (`delta > 0`) along its view axis toward `target`. */
+  dollyBy(delta: number): this {
+    const tx = this.target ? this.target.x() : 0;
+    const ty = this.target ? this.target.y() : 0;
+    const tz = this.target ? this.target.z() : 0;
+    const dx = this.position.x() - tx;
+    const dy = this.position.y() - ty;
+    const dz = this.position.z() - tz;
+    const r = Math.hypot(dx, dy, dz) || 1;
+    const nextR = Math.max(40, Math.min(4800, r + delta));
+    const scale = nextR / r;
+    this.position.set(tx + dx * scale, ty + dy * scale, tz + dz * scale);
+    this.target = new Vector3(tx, ty, tz);
+    return this;
+  }
+
+  /** Smoothly orbits the camera to spherical `(yawDeg, pitchDeg, distance)` around `target`. */
+  *orbitTo(
+    yawDeg: number,
+    pitchDeg: number,
+    distance: number,
+    duration = 1.2,
+    ease: EasingFn = Easing.easeInOutCubic,
+    target?: [number, number, number],
+  ): ThreadGenerator {
+    const tx = target ? target[0] : this.target ? this.target.x() : 0;
+    const ty = target ? target[1] : this.target ? this.target.y() : 0;
+    const tz = target ? target[2] : this.target ? this.target.z() : 0;
+    this.target = new Vector3(tx, ty, tz);
+
+    const dx = this.position.x() - tx;
+    const dy = this.position.y() - ty;
+    const dz = this.position.z() - tz;
+    const sr = Math.max(10, Math.hypot(dx, dy, dz));
+    const sYaw = (Math.atan2(dx, dz) * 180) / Math.PI;
+    const sPitch = (Math.asin(Math.max(-1, Math.min(1, dy / sr))) * 180) / Math.PI;
+
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      const y = ((lerp(sYaw, yawDeg, p) * Math.PI) / 180);
+      const pt = (Math.max(-89, Math.min(89, lerp(sPitch, pitchDeg, p))) * Math.PI) / 180;
+      const r = lerp(sr, distance, p);
+      const cp = Math.cos(pt);
+      this.position.set(tx + r * cp * Math.sin(y), ty + r * Math.sin(pt), tz + r * cp * Math.cos(y));
+      elapsed += yield;
+    }
+  }
+
   getProjectionMatrix(viewportWidth: number, viewportHeight: number): Matrix4 {
     if (this.projection === "orthographic") {
       const z = Math.max(this.zoom, 0.0001);

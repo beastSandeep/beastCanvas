@@ -2,6 +2,8 @@ export { Camera } from "./Camera";
 export type { CameraOptions } from "./Camera";
 export { Renderer } from "./Renderer";
 export type { RendererOptions } from "./Renderer";
+export { WebGPURenderer } from "./WebGPURenderer";
+export type { WebGPURenderStats } from "./WebGPURenderer";
 export { PostProcess } from "./PostProcess";
 export { runCustomShader } from "./CustomShader";
 export type { CustomUniformValue, ShaderConfig, ShaderInput } from "./CustomShader";

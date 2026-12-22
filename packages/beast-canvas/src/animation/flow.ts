@@ -99,10 +99,7 @@ export function* sequence(delaySeconds: number, ...tasks: ThreadGenerator[]): Th
 /**
  * Repeats a generator factory `count` times (pass `Infinity` to loop forever).
  */
-export function* loop(
-  count: number,
-  factory: (index: number) => ThreadGenerator,
-): ThreadGenerator {
+export function* loop(count: number, factory: (index: number) => ThreadGenerator): ThreadGenerator {
   for (let i = 0; i < count; i++) {
     const th = new Thread(factory(i));
     let alive = th.step(0);
@@ -147,4 +144,23 @@ export function* animateAxis(
     },
     ease,
   );
+}
+
+/**
+ * Runs `onFrame(time, progress, dt)` every frame for `duration` seconds without
+ * writing a manual `while (elapsed < duration)` loop in your scene.
+ */
+export function* play(
+  duration: number,
+  onFrame: (time: number, progress: number, dt: number) => void,
+): ThreadGenerator {
+  const safeDur = Math.max(1e-6, duration);
+  let elapsed = 0;
+  let dt = 0;
+  while (elapsed < duration) {
+    onFrame(elapsed, Math.min(1, elapsed / safeDur), dt);
+    dt = yield;
+    elapsed += dt;
+  }
+  onFrame(duration, 1, dt);
 }

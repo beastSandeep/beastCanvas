@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { beastCanvasMetaPlugin } from "../packages/beast-canvas/src/vite-plugin";
 
 export default defineConfig({
-  plugins: [beastCanvasMetaPlugin({ metaDir: "src/scenes" })],
+  plugins: [beastCanvasMetaPlugin({ metaDir: "src/scenes/meta" })],
   resolve: {
     alias: {
       "beast-canvas": fileURLToPath(

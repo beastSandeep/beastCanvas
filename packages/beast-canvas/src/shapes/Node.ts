@@ -1,6 +1,9 @@
 import { SignalProp } from "../animation/signal";
+import { ThreadGenerator } from "../animation/Thread";
 import { Vector3 } from "../core/math/Vector";
 import { Transform } from "../core/Transform";
+import type { Constraint } from "../procedural/constraints";
+import { EvaluationContext, seededNoise2D } from "../procedural/state";
 
 export interface NodeOptions {
   /** Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs. */
@@ -50,6 +53,8 @@ export class Node extends Transform {
   private _visible: SignalProp<boolean>;
   /** Draw order bias within the transparent pass (lower draws earlier, e.g. `-1` for floors). */
   renderOrder: number;
+  /** Attached constraints evaluated automatically before rendering. */
+  readonly constraints: Constraint[] = [];
 
   /** Optional reactive getters for position axes (`x: () => ...`). */
   protected reactiveX: (() => number) | null = null;
@@ -135,10 +140,166 @@ export class Node extends Transform {
     return this;
   }
 
-  /** Evaluates reactive position getters before building this node's world matrix. */
+  /** Evaluates reactive position getters and attached constraints before building this node's world matrix. */
   syncReactiveProps(): void {
     if (this.reactiveX) this.position.x(this.reactiveX());
     if (this.reactiveY) this.position.y(this.reactiveY());
     if (this.reactiveZ) this.position.z(this.reactiveZ());
+    this.evaluateConstraints();
+  }
+
+  /** Attaches a constraint (`LookAtConstraint`, `DistanceConstraint`, etc.) directly to this node. */
+  addConstraint(constraint: Constraint): this {
+    this.constraints.push(constraint);
+    return this;
+  }
+
+  /** Removes a previously attached constraint. */
+  removeConstraint(constraint: Constraint): this {
+    const idx = this.constraints.indexOf(constraint);
+    if (idx !== -1) this.constraints.splice(idx, 1);
+    return this;
+  }
+
+  /** Removes all constraints from this node. */
+  clearConstraints(): this {
+    this.constraints.length = 0;
+    return this;
+  }
+
+  /** Evaluates all enabled constraints attached to this node. */
+  evaluateConstraints(context?: EvaluationContext): void {
+    for (let i = 0; i < this.constraints.length; i++) {
+      const c = this.constraints[i];
+      if (c.enabled) c.evaluate(this, context);
+    }
+  }
+
+  /** Immediately orients this node toward a `target` (`"2d"` Z-axis or `"3d"` yaw/pitch). */
+  lookAt(target: Node, mode: "2d" | "3d" = "2d", angleOffset = 0): this {
+    const dx = target.position.x() - this.position.x();
+    const dy = target.position.y() - this.position.y();
+    const dz = target.position.z() - this.position.z();
+    if (mode === "2d") {
+      this.rotation.z((Math.atan2(dy, dx) * 180) / Math.PI + angleOffset);
+    } else {
+      const horiz = Math.hypot(dx, dz) || 1e-6;
+      this.rotation.y((Math.atan2(dx, dz) * 180) / Math.PI + angleOffset);
+      this.rotation.x(-(Math.atan2(dy, horiz) * 180) / Math.PI);
+    }
+    return this;
+  }
+
+  /** Smooth sinusoidal oscillation along `"x"`, `"y"`, or `"z"`. */
+  *oscillate(
+    axis: "x" | "y" | "z" = "y",
+    amplitude = 28,
+    frequency = 1.5,
+    duration = 2.0,
+  ): ThreadGenerator {
+    const base = this.position[axis]();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.position[axis](base + Math.sin(elapsed * frequency * Math.PI * 2) * amplitude);
+      elapsed += yield;
+    }
+    this.position[axis](base);
+  }
+
+  /** Gentle ambient vertical float motion. */
+  *float(amplitude = 14, frequency = 0.8, duration = 3.0): ThreadGenerator {
+    yield* this.oscillate("y", amplitude, frequency, duration);
+  }
+
+  /** Coupled tilt + squash/stretch wobble motion. */
+  *wobble(amount = 10, frequency = 2.2, duration = 1.6): ThreadGenerator {
+    const baseRz = this.rotation.z();
+    const baseSx = this.scale.x();
+    const baseSy = this.scale.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const w = Math.sin(elapsed * frequency * Math.PI * 2);
+      const decay = 1 - Math.min(1, elapsed / Math.max(1e-6, duration));
+      this.rotation.z(baseRz + w * amount * decay);
+      this.scale.x(baseSx * (1 + w * 0.06 * decay));
+      this.scale.y(baseSy * (1 - w * 0.06 * decay));
+      elapsed += yield;
+    }
+    this.rotation.z(baseRz);
+    this.scale.x(baseSx);
+    this.scale.y(baseSy);
+  }
+
+  /** After Effects–style deterministic seeded noise wiggle. */
+  *wiggle(amplitude = 18, frequency = 3.0, seed = 1337, duration = 2.0): ThreadGenerator {
+    const bx = this.position.x();
+    const by = this.position.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const nx = seededNoise2D(elapsed * frequency, 1.3, seed) * 2 - 1;
+      const ny = seededNoise2D(elapsed * frequency, 7.9, seed + 17) * 2 - 1;
+      this.position.x(bx + nx * amplitude);
+      this.position.y(by + ny * amplitude);
+      elapsed += yield;
+    }
+    this.position.x(bx);
+    this.position.y(by);
+  }
+
+  /** High-frequency micro-vibration around the node's current position. */
+  *vibrate(intensity = 6, frequency = 22, duration = 0.8): ThreadGenerator {
+    const bx = this.position.x();
+    const by = this.position.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const k = elapsed * frequency * Math.PI * 2;
+      this.position.x(bx + Math.sin(k) * intensity);
+      this.position.y(by + Math.cos(k * 1.37) * intensity);
+      elapsed += yield;
+    }
+    this.position.x(bx);
+    this.position.y(by);
+  }
+
+  /** Smooth ambient drift at constant velocity `(vx, vy)` per second. */
+  *drift(vx = 24, vy = 10, duration = 3.0): ThreadGenerator {
+    const bx = this.position.x();
+    const by = this.position.y();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.position.x(bx + vx * elapsed);
+      this.position.y(by + vy * elapsed);
+      elapsed += yield;
+    }
+  }
+
+  /** Physics-inspired damped pendulum swing around `rotation.z`. */
+  *pendulum(maxAngleDeg = 28, frequency = 1.4, damping = 0.8, duration = 3.0): ThreadGenerator {
+    const baseRz = this.rotation.z();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const decay = Math.exp(-damping * elapsed);
+      this.rotation.z(baseRz + Math.sin(elapsed * frequency * Math.PI * 2) * maxAngleDeg * decay);
+      elapsed += yield;
+    }
+    this.rotation.z(baseRz);
+  }
+
+  /** Circular or elliptical orbit around `(centerX, centerY)`. */
+  *orbit(
+    radiusX = 160,
+    radiusY = radiusX,
+    centerX = 0,
+    centerY = 0,
+    duration = 3.0,
+    turns = 1,
+  ): ThreadGenerator {
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const a = (elapsed / Math.max(1e-6, duration)) * turns * Math.PI * 2;
+      this.position.x(centerX + Math.cos(a) * radiusX);
+      this.position.y(centerY + Math.sin(a) * radiusY);
+      elapsed += yield;
+    }
   }
 }

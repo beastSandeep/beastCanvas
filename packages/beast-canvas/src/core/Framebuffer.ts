@@ -26,6 +26,11 @@ export class Framebuffer {
   private depthRbo: WebGLRenderbuffer | null = null;
   private colorTex: WebGLTexture | null = null;
 
+  /** Underlying `WebGLFramebuffer` handle (or `null` if unavailable). */
+  get handle(): WebGLFramebuffer | null {
+    return this.fbo;
+  }
+
   private _width = 0;
   private _height = 0;
   private _samples = 0;

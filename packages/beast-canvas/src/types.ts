@@ -13,3 +13,5 @@ export type BufferTarget = "vertex" | "index" | "uniform";
 export type BufferUsage = "static" | "dynamic" | "stream";
 export type UniformValue = number | boolean | Float32Array | number[] | Matrix4;
 export type ProjectionMode = "perspective" | "orthographic";
+export type GraphicsBackend = "webgl2" | "webgpu" | "auto";
+export type ActiveBackend = "webgl2" | "webgpu";

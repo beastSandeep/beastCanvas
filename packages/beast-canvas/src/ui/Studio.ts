@@ -29,6 +29,7 @@ import { Torus } from "../shapes/3D/Torus";
 import { GridFloor } from "../shapes/3D/GridFloor";
 import { Group } from "../shapes/Group";
 import { Light } from "../shapes/Light";
+import { Null } from "../procedural/Null";
 import { Shape } from "../shapes/Shape";
 import { ProjectionMode } from "../types";
 import {
@@ -125,7 +126,7 @@ export interface StudioHandle {
 }
 
 type SidebarTab =
-  "video" | "hierarchy" | "inspector" | "generator" | "curves" | "debug" | "shortcuts";
+  "video" | "camera" | "hierarchy" | "inspector" | "generator" | "curves" | "debug" | "shortcuts";
 
 interface NormalizedScene {
   name: string;
@@ -152,6 +153,7 @@ const SCENE_COLORS = [
 // Crisp inline SVG icons matching Motion Canvas's minimal dark rail
 const ICONS = {
   video: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`,
+  camera: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/></svg>`,
   hierarchy: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="9" width="6" height="6" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M6 9v10h9M6 12h9"/></svg>`,
   inspector: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`,
   generator: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><circle cx="17" cy="7" r="4"/><polygon points="7 13 11 21 3 21"/><line x1="17" y1="13" x2="17" y2="21"/><line x1="13" y1="17" x2="21" y2="17"/></svg>`,
@@ -1446,6 +1448,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   let currentTime = 0;
   let activeSceneIdx = -1;
   let selectedShape: Shape | null = null;
+  const collapsedNodes = new Set<Shape>();
   let activeThread: Thread | null = null;
   let activeTab: SidebarTab = "video";
   let drawerOpen = true;
@@ -1463,6 +1466,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
   let hudVisible = savedMeta?.hud?.visible ?? defaultMeta.hud.visible;
   let hudGrid = savedMeta?.hud?.grid ?? defaultMeta.hud.grid;
   let hudSafe = savedMeta?.hud?.safeArea ?? defaultMeta.hud.safeArea;
+  let hudNulls = savedMeta?.hud?.nulls ?? defaultMeta.hud.nulls ?? true;
+  let hudObjects = savedMeta?.hud?.objects ?? defaultMeta.hud.objects ?? false;
+  let hudAxes = savedMeta?.hud?.axes ?? defaultMeta.hud.axes ?? false;
   let msaaSamples = initialMsaaSamples ?? savedMeta?.webgl?.msaaSamples ?? defaultMeta.webgl.msaaSamples;
   let depthTest = savedMeta?.webgl?.depthTest ?? defaultMeta.webgl.depthTest;
   let alphaBlend = savedMeta?.webgl?.alphaBlend ?? defaultMeta.webgl.alphaBlend;
@@ -1535,7 +1541,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
         codec: exportCodec,
         bitrateMbps: exportBitrateMbps,
       },
-      hud: { visible: hudVisible, grid: hudGrid, safeArea: hudSafe },
+      hud: {
+        visible: hudVisible,
+        grid: hudGrid,
+        safeArea: hudSafe,
+        nulls: hudNulls,
+        objects: hudObjects,
+        axes: hudAxes,
+      },
       webgl: { msaaSamples, depthTest, alphaBlend, cullFace },
       timeline: { zoom: Number(timelineScale.toFixed(3)), height: Math.round(timelineHeight) },
       audio: audioMeta,
@@ -1576,6 +1589,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   const railButtons: Record<SidebarTab, HTMLButtonElement> = {
     video: document.createElement("button"),
+    camera: document.createElement("button"),
     hierarchy: document.createElement("button"),
     inspector: document.createElement("button"),
     generator: document.createElement("button"),
@@ -1585,6 +1599,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   };
   const tabMeta: { id: SidebarTab; title: string; icon: string }[] = [
     { id: "video", title: "Video Settings", icon: ICONS.video },
+    { id: "camera", title: "Camera Controls & Live Readout", icon: ICONS.camera },
     { id: "hierarchy", title: "Scene Graph", icon: ICONS.hierarchy },
     { id: "inspector", title: "Properties", icon: ICONS.inspector },
     { id: "generator", title: "Object Generator & Code", icon: ICONS.generator },
@@ -1661,7 +1676,11 @@ export function createStudio(options: StudioOptions): StudioHandle {
   stageBrand.textContent = title;
   const stageSceneBadge = document.createElement("span");
   stageSceneBadge.className = "mc-badge";
-  stageTitle.append(stageDot, stageBrand, stageSceneBadge);
+  const stageTransBadge = document.createElement("span");
+  stageTransBadge.className = "mc-badge";
+  stageTransBadge.style.cssText =
+    "display:none;background:rgba(167,139,250,0.2);border:1px solid rgba(167,139,250,0.55);color:#ddd6fe;font-weight:700;";
+  stageTitle.append(stageDot, stageBrand, stageSceneBadge, stageTransBadge);
 
   const stageRight = document.createElement("div");
   stageRight.className = "mc-stage-right";
@@ -1685,6 +1704,21 @@ export function createStudio(options: StudioOptions): StudioHandle {
   hudSafeBtn.className = `mc-stage-toggle${hudSafe ? " mc-active" : ""}`;
   hudSafeBtn.textContent = "Safe";
   hudSafeBtn.title = "Toggle action/title safe area guides";
+
+  const hudNullsBtn = document.createElement("button");
+  hudNullsBtn.className = `mc-stage-toggle${hudNulls ? " mc-active" : ""}`;
+  hudNullsBtn.textContent = "Nulls";
+  hudNullsBtn.title = "Toggle Null controller gizmos & labels (overlay only, excluded from export)";
+
+  const hudObjectsBtn = document.createElement("button");
+  hudObjectsBtn.className = `mc-stage-toggle${hudObjects ? " mc-active" : ""}`;
+  hudObjectsBtn.textContent = "Objects";
+  hudObjectsBtn.title = "Toggle object origins, outlines, lights & labels (overlay only)";
+
+  const hudAxesBtn = document.createElement("button");
+  hudAxesBtn.className = `mc-stage-toggle${hudAxes ? " mc-active" : ""}`;
+  hudAxesBtn.textContent = "Axes";
+  hudAxesBtn.title = "Toggle world X/Y center axes (overlay only)";
 
   const hudToggleBtn = document.createElement("button");
   hudToggleBtn.className = `mc-stage-toggle${hudVisible ? " mc-active" : ""}`;
@@ -1746,6 +1780,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   });
   viewModeSel.onchange = () => {
     renderer.viewMode = viewModeSel.value as "solid" | "solid-wire" | "wireframe" | "vertex" | "normals";
+    syncBezierHandles();
     renderCurrent();
   };
 
@@ -1754,7 +1789,75 @@ export function createStudio(options: StudioOptions): StudioHandle {
   closeStudioBtn.title = "Stop dev server and clear GPU & memory";
   closeStudioBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg><span>Close</span>`;
 
-  stageRight.append(viewModeSel, editModeBadge, editModeBtn, hudGridBtn, hudSafeBtn, hudToggleBtn, topHud, closeStudioBtn);
+  let orbitMode = false;
+  let orbitingCam = false;
+  let panningCam = false;
+  let orbitStartX = 0;
+  let orbitStartY = 0;
+  let savedCamPos: [number, number, number] | null = null;
+  let savedCamRot: [number, number, number] | null = null;
+  let savedCamTarget: [number, number, number] | null = null;
+
+  const snapshotCamIfNeeded = () => {
+    if (savedCamPos) return;
+    savedCamPos = [camera.position.x(), camera.position.y(), camera.position.z()];
+    savedCamRot = [camera.rotation.x(), camera.rotation.y(), camera.rotation.z()];
+    savedCamTarget = camera.target
+      ? [camera.target.x(), camera.target.y(), camera.target.z()]
+      : null;
+  };
+
+  const resetOrbitCam = () => {
+    if (savedCamPos && savedCamRot) {
+      camera.position.set(savedCamPos[0], savedCamPos[1], savedCamPos[2]);
+      camera.rotation.set(savedCamRot[0], savedCamRot[1], savedCamRot[2]);
+      camera.target = savedCamTarget ? camera.target?.set(savedCamTarget[0], savedCamTarget[1], savedCamTarget[2]) ?? null : null;
+    } else {
+      camera.fitViewportHeight(ctx.height);
+      camera.position.x(0);
+      camera.position.y(0);
+      camera.rotation.set(0, 0, 0);
+      camera.target = null;
+    }
+    savedCamPos = null;
+    savedCamRot = null;
+    savedCamTarget = null;
+    renderCurrent();
+    syncBezierHandles();
+  };
+
+  const orbitCamBtn = document.createElement("button");
+  orbitCamBtn.className = "mc-stage-toggle";
+  orbitCamBtn.textContent = "Orbit";
+  orbitCamBtn.title = "Toggle 3D Camera Orbit mode (Left-drag: Orbit, Shift-drag: Pan, Wheel: Dolly; or Right-drag anytime)";
+  orbitCamBtn.onclick = () => {
+    orbitMode = !orbitMode;
+    orbitCamBtn.classList.toggle("mc-active", orbitMode);
+    canvasArea.style.cursor = orbitMode ? "grab" : "";
+  };
+
+  const resetCamBtn = document.createElement("button");
+  resetCamBtn.className = "mc-stage-toggle";
+  resetCamBtn.textContent = "Reset";
+  resetCamBtn.title = "Reset 3D camera & viewport zoom/pan (or Double-click canvas)";
+  resetCamBtn.onclick = () => {
+    viewZoom = 1;
+    viewPanX = 0;
+    viewPanY = 0;
+    applyViewTransform();
+    resetOrbitCam();
+  };
+
+  stageRight.append(
+    viewModeSel,
+    orbitCamBtn,
+    resetCamBtn,
+    editModeBadge,
+    editModeBtn,
+    hudToggleBtn,
+    topHud,
+    closeStudioBtn,
+  );
   stageBar.append(stageTitle, stageRight);
 
   const canvasArea = document.createElement("div");
@@ -1794,10 +1897,19 @@ export function createStudio(options: StudioOptions): StudioHandle {
     viewZoomBadge.textContent = `${Math.round(viewZoom * 100)}%`;
   };
 
+  canvasArea.addEventListener("contextmenu", (e) => e.preventDefault());
+
   canvasArea.addEventListener(
     "wheel",
     (e) => {
       e.preventDefault();
+      if (orbitMode) {
+        snapshotCamIfNeeded();
+        camera.dollyBy(e.deltaY * 0.85);
+        renderCurrent();
+        syncBezierHandles();
+        return;
+      }
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       viewZoom = Math.max(0.25, Math.min(4, viewZoom * factor));
       applyViewTransform();
@@ -1810,9 +1922,25 @@ export function createStudio(options: StudioOptions): StudioHandle {
     viewPanX = 0;
     viewPanY = 0;
     applyViewTransform();
+    if (orbitMode || savedCamPos) resetOrbitCam();
   });
 
   canvasArea.addEventListener("pointerdown", (e) => {
+    // Right-drag or Left-drag in Orbit mode orbits/pans the real 3D camera
+    if (e.button === 2 || (orbitMode && e.button === 0)) {
+      e.preventDefault();
+      snapshotCamIfNeeded();
+      orbitStartX = e.clientX;
+      orbitStartY = e.clientY;
+      if (e.shiftKey) {
+        panningCam = true;
+      } else {
+        orbitingCam = true;
+      }
+      canvasArea.style.cursor = "grabbing";
+      canvasArea.setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
       e.preventDefault();
       panningView = true;
@@ -1832,6 +1960,26 @@ export function createStudio(options: StudioOptions): StudioHandle {
     }
   });
   canvasArea.addEventListener("pointermove", (e) => {
+    if (orbitingCam) {
+      const dx = e.clientX - orbitStartX;
+      const dy = e.clientY - orbitStartY;
+      orbitStartX = e.clientX;
+      orbitStartY = e.clientY;
+      camera.orbitBy(dx * 0.45, dy * 0.45);
+      renderCurrent();
+      syncBezierHandles();
+      return;
+    }
+    if (panningCam) {
+      const dx = e.clientX - orbitStartX;
+      const dy = e.clientY - orbitStartY;
+      orbitStartX = e.clientX;
+      orbitStartY = e.clientY;
+      camera.panBy(dx * 1.4, dy * 1.4);
+      renderCurrent();
+      syncBezierHandles();
+      return;
+    }
     if (panningView) {
       viewPanX = panViewOrigX + (e.clientX - panViewStartX);
       viewPanY = panViewOrigY + (e.clientY - panViewStartY);
@@ -1839,9 +1987,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
     }
   });
   canvasArea.addEventListener("pointerup", () => {
+    if (orbitingCam || panningCam) {
+      orbitingCam = false;
+      panningCam = false;
+      canvasArea.style.cursor = orbitMode ? "grab" : "";
+    }
     if (panningView) {
       panningView = false;
-      canvasArea.style.cursor = "";
+      canvasArea.style.cursor = orbitMode ? "grab" : "";
     }
   });
 
@@ -1881,20 +2034,252 @@ export function createStudio(options: StudioOptions): StudioHandle {
     c2d.closePath();
   };
 
+  const drawSceneGizmos = (
+    c2d: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+    toScreenFn: (wx: number, wy: number) => [number, number],
+  ) => {
+    const vm = renderer.viewMode;
+    const showViewOverlay = vm !== "solid";
+
+    // 1. World X / Y center axes
+    if (hudAxes) {
+      const [ox, oy] = toScreenFn(0, 0);
+      c2d.save();
+      c2d.lineWidth = 1.2;
+      c2d.strokeStyle = "rgba(248,113,113,0.5)";
+      c2d.beginPath();
+      c2d.moveTo(0, oy);
+      c2d.lineTo(ctx.width, oy);
+      c2d.stroke();
+      c2d.strokeStyle = "rgba(74,222,128,0.5)";
+      c2d.beginPath();
+      c2d.moveTo(ox, 0);
+      c2d.lineTo(ox, ctx.height);
+      c2d.stroke();
+      c2d.fillStyle = "#f8fafc";
+      c2d.beginPath();
+      c2d.arc(ox, oy, 3.5, 0, Math.PI * 2);
+      c2d.fill();
+      c2d.font = "700 10px 'JetBrains Mono', ui-monospace, monospace";
+      c2d.fillStyle = "#f87171";
+      c2d.fillText("+X", ctx.width - 22, oy - 6);
+      c2d.fillStyle = "#4ade80";
+      c2d.fillText("+Y", ox + 6, 14);
+      c2d.restore();
+    }
+
+    if (!hudNulls && !hudObjects && !showViewOverlay) return;
+
+    const viewProj =
+      hudObjects || showViewOverlay
+        ? camera.getViewProjection(ctx.width, ctx.height)
+        : null;
+
+    const visit = (node: Shape) => {
+      if (!node.visible) return;
+      const wx = node.position.x();
+      const wy = node.position.y();
+      const [sx, sy] = toScreenFn(wx, wy);
+
+      // Enhanced Null controller gizmo: dashed ring, rotated X/Y axes, diamond core & coordinate pill
+      if (hudNulls && (node instanceof Null || node.name === "Null")) {
+        const rotRad = (-node.rotation.z() * Math.PI) / 180;
+        c2d.save();
+        c2d.translate(sx, sy);
+
+        // Outer dashed locator ring
+        c2d.save();
+        c2d.setLineDash([4, 4]);
+        c2d.strokeStyle = "rgba(244,114,182,0.75)";
+        c2d.lineWidth = 1.4;
+        c2d.beginPath();
+        c2d.arc(0, 0, 22, 0, Math.PI * 2);
+        c2d.stroke();
+        c2d.restore();
+
+        // Rotated local X/Y axes
+        c2d.save();
+        c2d.rotate(rotRad);
+        c2d.strokeStyle = "#f87171";
+        c2d.lineWidth = 2;
+        c2d.beginPath();
+        c2d.moveTo(0, 0);
+        c2d.lineTo(30, 0);
+        c2d.stroke();
+        c2d.strokeStyle = "#4ade80";
+        c2d.beginPath();
+        c2d.moveTo(0, 0);
+        c2d.lineTo(0, -30);
+        c2d.stroke();
+        c2d.restore();
+
+        // Glowing diamond core
+        c2d.strokeStyle = "#f472b6";
+        c2d.fillStyle = "rgba(244,114,182,0.28)";
+        c2d.lineWidth = 1.8;
+        c2d.beginPath();
+        c2d.moveTo(0, -11);
+        c2d.lineTo(11, 0);
+        c2d.lineTo(0, 11);
+        c2d.lineTo(-11, 0);
+        c2d.closePath();
+        c2d.fill();
+        c2d.stroke();
+
+        // Center pin
+        c2d.fillStyle = "#fdf2f8";
+        c2d.beginPath();
+        c2d.arc(0, 0, 2.4, 0, Math.PI * 2);
+        c2d.fill();
+
+        // Label + live coordinate pill
+        const label = `${node.name || "Null"} (${Math.round(wx)}, ${Math.round(wy)})`;
+        c2d.font = "700 10px 'JetBrains Mono', ui-monospace, monospace";
+        const tw = c2d.measureText(label).width;
+        drawRoundedRect(c2d, 16, -26, tw + 10, 16, 4);
+        c2d.fillStyle = "rgba(15,23,42,0.88)";
+        c2d.fill();
+        c2d.strokeStyle = "rgba(244,114,182,0.65)";
+        c2d.lineWidth = 1;
+        c2d.stroke();
+        c2d.fillStyle = "#f9a8d4";
+        c2d.textAlign = "left";
+        c2d.textBaseline = "middle";
+        c2d.fillText(label, 21, -18);
+        c2d.restore();
+      } else if (node instanceof Light && (hudObjects || showViewOverlay)) {
+        c2d.save();
+        c2d.strokeStyle = "#fde047";
+        c2d.fillStyle = "rgba(253,224,71,0.22)";
+        c2d.lineWidth = 1.5;
+        c2d.beginPath();
+        c2d.arc(sx, sy, 9, 0, Math.PI * 2);
+        c2d.fill();
+        c2d.stroke();
+        c2d.font = "700 10px 'JetBrains Mono', ui-monospace, monospace";
+        c2d.fillStyle = "#fef08a";
+        c2d.textAlign = "left";
+        c2d.textBaseline = "middle";
+        c2d.fillText(node.name || "Light", sx + 13, sy - 8);
+        c2d.restore();
+      } else if (!(node instanceof Group) && (hudObjects || showViewOverlay) && viewProj) {
+        const box = BBox.fromProjectedShape(
+          node as unknown as Parameters<typeof BBox.fromProjectedShape>[0],
+          getShapeWorldMatrix(node),
+          viewProj,
+          ctx.width,
+          ctx.height,
+        );
+        c2d.save();
+        if (vm === "wireframe" || vm === "solid-wire") {
+          c2d.strokeStyle = "rgba(56,189,248,0.88)";
+          c2d.lineWidth = 1.25;
+          c2d.strokeRect(box.x, box.y, Math.max(2, box.width), Math.max(2, box.height));
+          c2d.beginPath();
+          c2d.moveTo(box.x, box.y);
+          c2d.lineTo(box.x + box.width, box.y + box.height);
+          c2d.stroke();
+        } else if (vm === "vertex") {
+          c2d.fillStyle = "#38bdf8";
+          const pts: Array<[number, number]> = [
+            [box.x, box.y],
+            [box.x + box.width, box.y],
+            [box.x + box.width, box.y + box.height],
+            [box.x, box.y + box.height],
+            [sx, sy],
+          ];
+          for (const [px, py] of pts) {
+            c2d.beginPath();
+            c2d.arc(px, py, 2.5, 0, Math.PI * 2);
+            c2d.fill();
+          }
+        } else if (vm === "normals") {
+          c2d.strokeStyle = "#f87171";
+          c2d.lineWidth = 1.4;
+          c2d.beginPath();
+          c2d.moveTo(sx, sy);
+          c2d.lineTo(sx + 16, sy);
+          c2d.stroke();
+          c2d.strokeStyle = "#4ade80";
+          c2d.beginPath();
+          c2d.moveTo(sx, sy);
+          c2d.lineTo(sx, sy - 16);
+          c2d.stroke();
+          c2d.fillStyle = "#60a5fa";
+          c2d.beginPath();
+          c2d.arc(sx, sy, 3, 0, Math.PI * 2);
+          c2d.fill();
+        } else if (hudObjects) {
+          c2d.setLineDash([3, 3]);
+          c2d.strokeStyle = "rgba(56,189,248,0.45)";
+          c2d.lineWidth = 1;
+          c2d.strokeRect(box.x, box.y, Math.max(2, box.width), Math.max(2, box.height));
+          c2d.setLineDash([]);
+          c2d.strokeStyle = "rgba(56,189,248,0.8)";
+          c2d.beginPath();
+          c2d.moveTo(sx - 5, sy);
+          c2d.lineTo(sx + 5, sy);
+          c2d.moveTo(sx, sy - 5);
+          c2d.lineTo(sx, sy + 5);
+          c2d.stroke();
+          if (node.name && node.name !== node.constructor.name) {
+            c2d.font = "500 9px 'JetBrains Mono', ui-monospace, monospace";
+            c2d.fillStyle = "rgba(186,230,253,0.9)";
+            c2d.textAlign = "left";
+            c2d.textBaseline = "bottom";
+            c2d.fillText(node.name, box.x + 2, box.y - 2);
+          }
+        }
+        c2d.restore();
+      }
+
+      for (const child of node.children) visit(child);
+    };
+
+    for (const rootShape of scene.shapes) visit(rootShape);
+
+    if (showViewOverlay) {
+      c2d.save();
+      const tag = `VIEW: ${vm.toUpperCase()}`;
+      c2d.font = "700 10px 'JetBrains Mono', ui-monospace, monospace";
+      const tw = c2d.measureText(tag).width;
+      drawRoundedRect(c2d, 10, 10, tw + 14, 20, 4);
+      c2d.fillStyle = "rgba(15,23,42,0.85)";
+      c2d.fill();
+      c2d.strokeStyle = "#38bdf8";
+      c2d.lineWidth = 1;
+      c2d.stroke();
+      c2d.fillStyle = "#7dd3fc";
+      c2d.textAlign = "left";
+      c2d.textBaseline = "middle";
+      c2d.fillText(tag, 17, 20);
+      c2d.restore();
+    }
+  };
+
   const syncBezierHandles = () => {
+    const toScreen = (wx: number, wy: number): [number, number] => [
+      ctx.width * 0.5 + wx,
+      ctx.height * 0.5 - wy,
+    ];
+
     if (!selectedShape) {
       activeGizmoHud = null;
-      interactionCanvas.clear();
+      if (!hudNulls && !hudObjects && !hudAxes && renderer.viewMode === "solid") {
+        interactionCanvas.clear();
+        return;
+      }
+      interactionCanvas.present(ctx.width, ctx.height, (c2d) => {
+        c2d.lineJoin = "round";
+        c2d.lineCap = "round";
+        drawSceneGizmos(c2d, toScreen);
+      });
       return;
     }
 
     const shape = selectedShape;
     const cx = shape.position.x();
     const cy = shape.position.y();
-    const toScreen = (wx: number, wy: number): [number, number] => [
-      ctx.width * 0.5 + wx,
-      ctx.height * 0.5 - wy,
-    ];
 
     const pBox = BBox.fromProjectedShape(
       shape as unknown as Parameters<typeof BBox.fromProjectedShape>[0],
@@ -1907,6 +2292,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     interactionCanvas.present(ctx.width, ctx.height, (c2d, _vw, _vh, registerHandle) => {
       c2d.lineJoin = "round";
       c2d.lineCap = "round";
+      drawSceneGizmos(c2d, toScreen);
 
       // If Edit Mode is OFF, draw crisp projected BBox selection outline + corner squares + name/size labels
       if (!editMode) {
@@ -2507,6 +2893,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
     topHud.style.display = hudVisible ? "flex" : "none";
     hudGridBtn.classList.toggle("mc-active", hudGrid);
     hudSafeBtn.classList.toggle("mc-active", hudSafe);
+    hudNullsBtn.classList.toggle("mc-active", hudNulls);
+    hudObjectsBtn.classList.toggle("mc-active", hudObjects);
+    hudAxesBtn.classList.toggle("mc-active", hudAxes);
     hudToggleBtn.classList.toggle("mc-active", hudVisible);
   };
   syncHudOverlay();
@@ -3165,6 +3554,24 @@ export function createStudio(options: StudioOptions): StudioHandle {
     syncHudOverlay();
     persistMeta();
   };
+  hudNullsBtn.onclick = () => {
+    hudNulls = !hudNulls;
+    syncHudOverlay();
+    syncBezierHandles();
+    persistMeta();
+  };
+  hudObjectsBtn.onclick = () => {
+    hudObjects = !hudObjects;
+    syncHudOverlay();
+    syncBezierHandles();
+    persistMeta();
+  };
+  hudAxesBtn.onclick = () => {
+    hudAxes = !hudAxes;
+    syncHudOverlay();
+    syncBezierHandles();
+    persistMeta();
+  };
   hudToggleBtn.onclick = () => {
     hudVisible = !hudVisible;
     syncHudOverlay();
@@ -3194,11 +3601,18 @@ export function createStudio(options: StudioOptions): StudioHandle {
     const summary = `${stats.drawCalls} draws · ${stats.frameTimeMs.toFixed(2)}ms${err}`;
     liveStatsBadge.textContent = summary;
     footerScene.textContent = `Scene: ${scenes[activeSceneIdx]?.name ?? "-"}`;
+    const activeTrans = scene.variables.get("__transition__");
+    if (activeTrans) {
+      stageTransBadge.style.display = "inline-flex";
+      stageTransBadge.textContent = `⇄ ${activeTrans}`;
+    } else {
+      stageTransBadge.style.display = "none";
+    }
     footerStats.textContent = `${fps} fps · ${summary}`;
     if (hudVisible) {
       updateMouseBadge();
     }
-    if (activeTab === "debug" && drawerOpen) {
+    if ((activeTab === "debug" || activeTab === "camera") && drawerOpen) {
       for (const fn of valueUpdaters) fn();
     }
   }
@@ -4105,6 +4519,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
             hudVisible = loaded.hud.visible ?? hudVisible;
             hudGrid = loaded.hud.grid ?? hudGrid;
             hudSafe = loaded.hud.safeArea ?? hudSafe;
+            hudNulls = loaded.hud.nulls ?? hudNulls;
+            hudObjects = loaded.hud.objects ?? hudObjects;
+            hudAxes = loaded.hud.axes ?? hudAxes;
             syncHudOverlay();
           }
           if (loaded.webgl) {
@@ -4315,11 +4732,36 @@ export function createStudio(options: StudioOptions): StudioHandle {
     if (activeTab === "hierarchy") {
       drawerTitle.textContent = "Scene Graph";
       drawerSub.textContent = scenes[activeSceneIdx]?.name ?? "";
+
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;gap:6px;margin-bottom:8px;";
+      const collapseAllBtn = document.createElement("button");
+      collapseAllBtn.className = "mc-stage-toggle";
+      collapseAllBtn.textContent = "Collapse All";
+      collapseAllBtn.onclick = () => {
+        const mark = (n: Shape) => {
+          if (n.children.length > 0) collapsedNodes.add(n);
+          for (const c of n.children) mark(c);
+        };
+        for (const s of scene.shapes) mark(s);
+        renderDrawer();
+      };
+      const expandAllBtn = document.createElement("button");
+      expandAllBtn.className = "mc-stage-toggle";
+      expandAllBtn.textContent = "Expand All";
+      expandAllBtn.onclick = () => {
+        collapsedNodes.clear();
+        renderDrawer();
+      };
+      bar.append(collapseAllBtn, expandAllBtn);
+      drawerBody.appendChild(bar);
+
       const tree = document.createElement("div");
       tree.className = "mc-tree";
       const removeShapeFromScene = (target: Shape) => {
         if (target.parent) target.parent.remove(target);
         else scene.remove(target);
+        collapsedNodes.delete(target);
         console.log(`[studio] Removed ${target.constructor.name} "${target.name || "unnamed"}"`);
         if (selectedShape === target) selectedShape = null;
         renderCurrent();
@@ -4327,13 +4769,43 @@ export function createStudio(options: StudioOptions): StudioHandle {
       };
 
       const appendNode = (shape: Shape, depth: number) => {
+        const hasChildren = shape.children.length > 0;
+        const isCollapsed = hasChildren && collapsedNodes.has(shape);
+
         const item = document.createElement("div");
         item.className = `mc-tree-item${shape === selectedShape ? " mc-selected" : ""}`;
-        item.style.paddingLeft = `${8 + depth * 14}px`;
+        item.style.paddingLeft = `${6 + depth * 14}px`;
 
         const name = document.createElement("div");
         name.className = "mc-tree-name";
-        name.innerHTML = `${getShapeIcon(shape.constructor.name)}<span>${shape.name || shape.constructor.name}</span><span class="mc-tree-type">${shape.constructor.name}</span>`;
+
+        if (hasChildren) {
+          const arrow = document.createElement("button");
+          arrow.type = "button";
+          arrow.textContent = isCollapsed ? "▸" : "▾";
+          arrow.title = isCollapsed ? "Expand children" : "Collapse children";
+          arrow.style.cssText =
+            "background:none;border:none;color:var(--mc-text-muted);cursor:pointer;padding:0 3px;font-size:11px;line-height:1;";
+          arrow.onclick = (e) => {
+            e.stopPropagation();
+            if (isCollapsed) collapsedNodes.delete(shape);
+            else collapsedNodes.add(shape);
+            renderDrawer();
+          };
+          name.appendChild(arrow);
+        } else {
+          const spacer = document.createElement("span");
+          spacer.style.cssText = "display:inline-block;width:12px;flex-shrink:0;";
+          name.appendChild(spacer);
+        }
+
+        const labelSpan = document.createElement("span");
+        labelSpan.style.cssText = "display:inline-flex;align-items:center;gap:5px;min-width:0;";
+        const countTag = hasChildren
+          ? `<span style="font-size:9px;opacity:0.55;font-family:'JetBrains Mono',monospace;">(${shape.children.length})</span>`
+          : "";
+        labelSpan.innerHTML = `${getShapeIcon(shape.constructor.name)}<span>${shape.name || shape.constructor.name}</span>${countTag}<span class="mc-tree-type">${shape.constructor.name}</span>`;
+        name.appendChild(labelSpan);
 
         const actions = document.createElement("div");
         actions.style.display = "flex";
@@ -4370,7 +4842,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         item.append(name, actions);
         tree.appendChild(item);
 
-        if (shape instanceof Group || shape.children.length > 0) {
+        if (hasChildren && !isCollapsed) {
           for (const child of shape.children) appendNode(child, depth + 1);
         }
       };
@@ -4831,6 +5303,160 @@ export function createStudio(options: StudioOptions): StudioHandle {
       return;
     }
 
+    if (activeTab === "camera") {
+      drawerTitle.textContent = "Camera";
+      drawerSub.textContent = camera.projection;
+
+      const makeNumRow = (
+        label: string,
+        get: () => number,
+        set: (v: number) => void,
+        step = 1,
+        decimals = 1,
+      ) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;";
+        const lbl = document.createElement("span");
+        lbl.textContent = label;
+        lbl.style.cssText = "font-size:11px;color:var(--mc-text-muted);font-family:'JetBrains Mono',monospace;";
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = String(step);
+        inp.className = "mc-input";
+        inp.style.cssText = "width:110px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:11px;";
+        inp.value = get().toFixed(decimals);
+        inp.oninput = () => {
+          const val = Number(inp.value);
+          if (Number.isFinite(val)) {
+            snapshotCamIfNeeded();
+            set(val);
+            renderCurrent();
+            syncBezierHandles();
+          }
+        };
+        valueUpdaters.push(() => {
+          if (document.activeElement !== inp) {
+            inp.value = get().toFixed(decimals);
+          }
+        });
+        row.append(lbl, inp);
+        return row;
+      };
+
+      const makeCard = (title: string) => {
+        const card = document.createElement("div");
+        card.className = "mc-section";
+        const h = document.createElement("div");
+        h.className = "mc-section-title";
+        h.textContent = title;
+        card.appendChild(h);
+        return card;
+      };
+
+      // Projection selector
+      const projCard = makeCard("Projection");
+      const projSel = document.createElement("select");
+      projSel.className = "mc-select";
+      for (const mode of ["perspective", "orthographic"] as const) {
+        const opt = document.createElement("option");
+        opt.value = mode;
+        opt.textContent = mode;
+        if (camera.projection === mode) opt.selected = true;
+        projSel.appendChild(opt);
+      }
+      projSel.onchange = () => {
+        camera.projection = projSel.value as "perspective" | "orthographic";
+        drawerSub.textContent = camera.projection;
+        renderCurrent();
+        syncBezierHandles();
+      };
+      projCard.appendChild(projSel);
+
+      // Position card
+      const posCard = makeCard("Position");
+      posCard.append(
+        makeNumRow("X", () => camera.position.x(), (v) => camera.position.x(v), 5, 1),
+        makeNumRow("Y", () => camera.position.y(), (v) => camera.position.y(v), 5, 1),
+        makeNumRow("Z", () => camera.position.z(), (v) => camera.position.z(v), 10, 1),
+      );
+
+      // Rotation card
+      const rotCard = makeCard("Rotation (deg)");
+      rotCard.append(
+        makeNumRow("X", () => camera.rotation.x(), (v) => camera.rotation.x(v), 1, 1),
+        makeNumRow("Y", () => camera.rotation.y(), (v) => camera.rotation.y(v), 1, 1),
+        makeNumRow("Z", () => camera.rotation.z(), (v) => camera.rotation.z(v), 1, 1),
+      );
+
+      // Target card
+      const tgtCard = makeCard("LookAt Target");
+      const tgtReadout = document.createElement("div");
+      tgtReadout.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:11px;color:#7dd3fc;margin-bottom:6px;";
+      const syncTgt = () => {
+        tgtReadout.textContent = camera.target
+          ? `(${camera.target.x().toFixed(1)}, ${camera.target.y().toFixed(1)}, ${camera.target.z().toFixed(1)})`
+          : "None (using rotation)";
+      };
+      syncTgt();
+      valueUpdaters.push(syncTgt);
+      const clearTgtBtn = document.createElement("button");
+      clearTgtBtn.className = "mc-btn";
+      clearTgtBtn.textContent = "Clear Target";
+      clearTgtBtn.onclick = () => {
+        camera.target = null;
+        syncTgt();
+        renderCurrent();
+      };
+      tgtCard.append(tgtReadout, clearTgtBtn);
+
+      // Lens card
+      const lensCard = makeCard("Lens");
+      lensCard.append(
+        makeNumRow("FOV", () => camera.fov, (v) => { camera.fov = Math.max(10, Math.min(140, v)); }, 1, 1),
+        makeNumRow("Zoom", () => camera.zoom, (v) => { camera.zoom = Math.max(0.05, v); }, 0.05, 2),
+        makeNumRow("Near", () => camera.near, (v) => { camera.near = Math.max(0.01, v); }, 0.5, 2),
+        makeNumRow("Far", () => camera.far, (v) => { camera.far = Math.max(10, v); }, 100, 0),
+      );
+
+      // Quick Actions
+      const actCard = makeCard("Actions");
+      const actRow = document.createElement("div");
+      actRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+      const resetBtn = document.createElement("button");
+      resetBtn.className = "mc-btn";
+      resetBtn.textContent = "Reset Camera";
+      resetBtn.onclick = () => resetOrbitCam();
+      const fitBtn = document.createElement("button");
+      fitBtn.className = "mc-btn";
+      fitBtn.textContent = "Fit Height";
+      fitBtn.onclick = () => {
+        snapshotCamIfNeeded();
+        camera.fitViewportHeight(ctx.height);
+        renderCurrent();
+        syncBezierHandles();
+      };
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "mc-btn";
+      copyBtn.textContent = "Copy Code";
+      copyBtn.onclick = () => {
+        const lines = [
+          `scene.camera.position.set(${camera.position.x().toFixed(1)}, ${camera.position.y().toFixed(1)}, ${camera.position.z().toFixed(1)});`,
+          camera.target
+            ? `scene.camera.lookAt(${camera.target.x().toFixed(1)}, ${camera.target.y().toFixed(1)}, ${camera.target.z().toFixed(1)});`
+            : `scene.camera.rotation.set(${camera.rotation.x().toFixed(1)}, ${camera.rotation.y().toFixed(1)}, ${camera.rotation.z().toFixed(1)});`,
+        ];
+        if (camera.fov !== 45) lines.push(`scene.camera.fov = ${camera.fov.toFixed(1)};`);
+        void navigator.clipboard?.writeText(lines.join("\n"));
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy Code"; }, 1200);
+      };
+      actRow.append(resetBtn, fitBtn, copyBtn);
+      actCard.appendChild(actRow);
+
+      drawerBody.append(projCard, posCard, rotCard, tgtCard, lensCard, actCard);
+      return;
+    }
+
     if (activeTab === "shortcuts") {
       drawerTitle.textContent = "Shortcuts";
       drawerSub.textContent = "?";
@@ -4907,30 +5533,145 @@ export function createStudio(options: StudioOptions): StudioHandle {
     if (activeTab === "debug") {
       drawerTitle.textContent = "Debug & Stats";
       drawerSub.textContent = renderer.debug.enabled ? "ON" : "OFF";
+
+      // 1. Live GPU / Render Stats
       const grid = document.createElement("div");
       grid.className = "mc-stat-grid";
-      const cards: { label: string; el: HTMLElement }[] = [];
-      for (const k of ["Draw Calls", "Frame Time", "Shapes", "Errors"]) {
-        const card = document.createElement("div");
-        card.className = "mc-stat-card";
-        const keyEl = document.createElement("div");
-        keyEl.className = "mc-stat-k";
-        keyEl.textContent = k;
-        const valEl = document.createElement("div");
-        valEl.className = "mc-stat-v";
-        valEl.textContent = "0";
-        card.append(keyEl, valEl);
-        grid.appendChild(card);
-        cards.push({ label: k, el: valEl });
-      }
+      const makeStatCards = (labels: string[], parent: HTMLElement) => {
+        const out: HTMLElement[] = [];
+        for (const k of labels) {
+          const card = document.createElement("div");
+          card.className = "mc-stat-card";
+          const keyEl = document.createElement("div");
+          keyEl.className = "mc-stat-k";
+          keyEl.textContent = k;
+          const valEl = document.createElement("div");
+          valEl.className = "mc-stat-v";
+          valEl.textContent = "0";
+          card.append(keyEl, valEl);
+          parent.appendChild(card);
+          out.push(valEl);
+        }
+        return out;
+      };
+
+      const renderCards = makeStatCards(["Draw Calls", "Frame Time", "Shapes", "Errors"], grid);
+
+      // 2. Scene Breakdown (Objects, Nulls, Lights, Cloners, Effectors, Constraints, Groups, Hidden)
+      const breakdownTitle = makeGroupTitle("Scene Breakdown");
+      const breakdownGrid = document.createElement("div");
+      breakdownGrid.className = "mc-stat-grid";
+      const bdCards = makeStatCards(
+        ["Objects", "Nulls", "Lights", "Cloners", "Effectors", "Constraints", "Groups", "Hidden"],
+        breakdownGrid,
+      );
+
+      // 3. Live HUD Overlay Toggles
+      const hudTitle = makeGroupTitle("Viewport Overlays");
+      const hudRow = document.createElement("div");
+      hudRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;";
+      const makeOverlayToggle = (label: string, get: () => boolean, toggle: () => void) => {
+        const b = document.createElement("button");
+        b.className = `mc-stage-toggle${get() ? " mc-active" : ""}`;
+        b.textContent = label;
+        b.onclick = () => {
+          toggle();
+          b.classList.toggle("mc-active", get());
+          syncHudOverlay();
+          syncBezierHandles();
+          persistMeta();
+        };
+        return b;
+      };
+      hudRow.append(
+        makeOverlayToggle("Nulls", () => hudNulls, () => { hudNulls = !hudNulls; }),
+        makeOverlayToggle("Objects", () => hudObjects, () => { hudObjects = !hudObjects; }),
+        makeOverlayToggle("Axes", () => hudAxes, () => { hudAxes = !hudAxes; }),
+        makeOverlayToggle("Grid", () => hudGrid, () => { hudGrid = !hudGrid; }),
+        makeOverlayToggle("Safe", () => hudSafe, () => { hudSafe = !hudSafe; }),
+      );
+
+      // 4. Live Null Controllers list (click to inspect)
+      const nullTitle = makeGroupTitle("Null Controllers");
+      const nullList = document.createElement("div");
+      nullList.style.cssText = "display:flex;flex-direction:column;gap:4px;font-family:'JetBrains Mono',monospace;font-size:11px;";
+
       valueUpdaters.push(() => {
         const st = renderer.debug.getStats();
-        cards[0].el.textContent = String(st.drawCalls);
-        cards[1].el.textContent = `${st.frameTimeMs.toFixed(2)}ms`;
-        cards[2].el.textContent = String(st.shapesVisited);
-        cards[3].el.textContent = String(st.errors);
+        renderCards[0].textContent = String(st.drawCalls);
+        renderCards[1].textContent = `${st.frameTimeMs.toFixed(2)}ms`;
+        renderCards[2].textContent = String(st.shapesVisited);
+        renderCards[3].textContent = String(st.errors);
+
+        let objects = 0;
+        let nulls = 0;
+        let lights = 0;
+        let cloners = 0;
+        let effectors = 0;
+        let constraints = 0;
+        let groups = 0;
+        let hidden = 0;
+        const foundNulls: Shape[] = [];
+
+        const scan = (node: Shape) => {
+          if (!node.visible) hidden++;
+          constraints += node.constraints?.length ?? 0;
+          const maybeEff = (node as unknown as { effects?: unknown[] }).effects;
+          if (Array.isArray(maybeEff)) {
+            cloners++;
+            effectors += maybeEff.length;
+          }
+          if (node instanceof Null || node.name === "Null") {
+            nulls++;
+            foundNulls.push(node);
+          } else if (node instanceof Light) {
+            lights++;
+          } else if (node instanceof Group) {
+            groups++;
+          } else {
+            objects++;
+          }
+          for (const child of node.children) scan(child);
+        };
+        for (const rootShape of scene.shapes) scan(rootShape);
+
+        bdCards[0].textContent = String(objects);
+        bdCards[1].textContent = String(nulls);
+        bdCards[2].textContent = String(lights);
+        bdCards[3].textContent = String(cloners);
+        bdCards[4].textContent = String(effectors);
+        bdCards[5].textContent = String(constraints);
+        bdCards[6].textContent = String(groups);
+        bdCards[7].textContent = String(hidden);
+
+        nullList.innerHTML = "";
+        if (foundNulls.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "mc-muted";
+          empty.textContent = "No Null controllers in this scene.";
+          nullList.appendChild(empty);
+        } else {
+          for (const n of foundNulls) {
+            const row = document.createElement("button");
+            row.type = "button";
+            row.style.cssText =
+              "display:flex;justify-content:space-between;align-items:center;padding:4px 8px;border-radius:6px;border:1px solid rgba(244,114,182,0.3);background:rgba(244,114,182,0.08);color:#f9a8d4;cursor:pointer;text-align:left;";
+            row.innerHTML = `<span>◆ ${n.name || "Null"}</span><span style="color:#cbd5e1;font-size:10px;">${Math.round(n.position.x())}, ${Math.round(n.position.y())}, ${Math.round(n.position.z())}</span>`;
+            row.onclick = () => {
+              selectedShape = n;
+              activeTab = "inspector";
+              for (const k of Object.keys(railButtons) as SidebarTab[]) {
+                railButtons[k].classList.toggle("mc-active", k === activeTab);
+              }
+              syncBezierHandles();
+              renderDrawer();
+            };
+            nullList.appendChild(row);
+          }
+        }
       });
-      drawerBody.appendChild(grid);
+
+      drawerBody.append(grid, breakdownTitle, breakdownGrid, hudTitle, hudRow, nullTitle, nullList);
       for (const fn of valueUpdaters) fn();
       return;
     }
@@ -6012,6 +6753,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
       hudVisible = diskMeta.hud.visible ?? hudVisible;
       hudGrid = diskMeta.hud.grid ?? hudGrid;
       hudSafe = diskMeta.hud.safeArea ?? hudSafe;
+      hudNulls = diskMeta.hud.nulls ?? hudNulls;
+      hudObjects = diskMeta.hud.objects ?? hudObjects;
+      hudAxes = diskMeta.hud.axes ?? hudAxes;
       syncHudOverlay();
     }
     if (diskMeta.webgl) {

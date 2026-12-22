@@ -41,6 +41,9 @@ export interface StudioMetaData {
     visible: boolean;
     grid: boolean;
     safeArea: boolean;
+    nulls?: boolean;
+    objects?: boolean;
+    axes?: boolean;
   };
   webgl: {
     msaaSamples: number;
@@ -86,6 +89,9 @@ export function createDefaultMeta(
       visible: true,
       grid: false,
       safeArea: false,
+      nulls: true,
+      objects: false,
+      axes: false,
     },
     webgl: {
       msaaSamples: 0,

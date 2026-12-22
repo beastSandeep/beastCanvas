@@ -1,0 +1,634 @@
+import { clamp01 } from "../animation/easing";
+import type { Node } from "../shapes/Node";
+import { FalloffFn, FalloffInput, resolveFalloff } from "./falloff";
+import { EvaluationContext, fbm2D, Vec3 } from "./state";
+
+/**
+ * Core procedural Field interface.
+ * Evaluates spatial/temporal influence (normally in `[0, 1]`) at `position`.
+ */
+export interface Field {
+  sample(position: Vec3, context: EvaluationContext): number;
+}
+
+export interface SpatialFieldOptions {
+  /** Optional scene node (`Null` or shape) whose transform drives this field. */
+  target?: Node | null;
+  /** Static origin offset when `target` is omitted (or local offset relative to `target`). */
+  position?: Partial<Vec3>;
+  /** Falloff curve preset or custom function. @default "smooth" */
+  falloff?: FalloffInput;
+  /** Invert output (`1 - value`). @default false */
+  invert?: boolean;
+  /** Global strength multiplier. @default 1 */
+  strength?: number;
+}
+
+/** Transforms world-space `p` into a field's local space (following `target`'s pos/rot/scale). */
+function toLocalPoint(
+  p: Vec3,
+  target: Node | null | undefined,
+  offset: Partial<Vec3> | undefined,
+  out: Vec3,
+): void {
+  const ox = offset?.x ?? 0;
+  const oy = offset?.y ?? 0;
+  const oz = offset?.z ?? 0;
+
+  if (!target) {
+    out.x = p.x - ox;
+    out.y = p.y - oy;
+    out.z = p.z - oz;
+    return;
+  }
+
+  target.syncReactiveProps();
+  let dx = p.x - (target.position.x() + ox);
+  let dy = p.y - (target.position.y() + oy);
+  const dz = p.z - (target.position.z() + oz);
+
+  // Inverse Z rotation (2D planar fields)
+  const rz = (-target.rotation.z() * Math.PI) / 180;
+  if (rz !== 0) {
+    const c = Math.cos(rz);
+    const s = Math.sin(rz);
+    const rx = dx * c - dy * s;
+    const ry = dx * s + dy * c;
+    dx = rx;
+    dy = ry;
+  }
+
+  const sx = target.scale.x();
+  const sy = target.scale.y();
+  const sz = target.scale.z();
+  out.x = Math.abs(sx) > 1e-6 ? dx / sx : dx;
+  out.y = Math.abs(sy) > 1e-6 ? dy / sy : dy;
+  out.z = Math.abs(sz) > 1e-6 ? dz / sz : dz;
+}
+
+function finalizeInfluence(raw: number, falloff: FalloffFn, invert: boolean, strength: number): number {
+  let v = falloff(clamp01(raw));
+  if (invert) v = 1 - v;
+  return clamp01(v * strength);
+}
+
+// --- CircleField ---
+export interface CircleFieldOptions extends SpatialFieldOptions {
+  /** Outer influence radius in world units. @default 200 */
+  radius?: number;
+  /** Optional inner radius where influence stays at `1.0`. @default 0 */
+  innerRadius?: number;
+  /** When `true`, measures distance in 3D `(x, y, z)`; otherwise planar `(x, y)`. @default false */
+  is3D?: boolean;
+}
+
+export class CircleField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  radius: number;
+  innerRadius: number;
+  is3D: boolean;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: CircleFieldOptions = {}) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.radius = options.radius ?? 200;
+    this.innerRadius = options.innerRadius ?? 0;
+    this.is3D = options.is3D ?? false;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
+  }
+
+  setFalloff(falloff: FalloffInput): this {
+    this.falloffFn = resolveFalloff(falloff);
+    return this;
+  }
+
+  sample(position: Vec3, _context: EvaluationContext): number {
+    void _context;
+    toLocalPoint(position, this.target, this.position, this.local);
+    const d = this.is3D
+      ? Math.hypot(this.local.x, this.local.y, this.local.z)
+      : Math.hypot(this.local.x, this.local.y);
+    const span = Math.max(1e-6, this.radius - this.innerRadius);
+    const raw = d <= this.innerRadius ? 1 : 1 - (d - this.innerRadius) / span;
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- BoxField ---
+export interface BoxFieldOptions extends SpatialFieldOptions {
+  /** Box width in world units. @default 240 */
+  width?: number;
+  /** Box height in world units. @default 240 */
+  height?: number;
+  /** Optional box depth (`0` for 2D planar check). @default 0 */
+  depth?: number;
+  /** Soft edge feather width in world units. @default 40 */
+  feather?: number;
+}
+
+export class BoxField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  width: number;
+  height: number;
+  depth: number;
+  feather: number;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: BoxFieldOptions = {}) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.width = options.width ?? 240;
+    this.height = options.height ?? 240;
+    this.depth = options.depth ?? 0;
+    this.feather = options.feather ?? 40;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
+  }
+
+  sample(position: Vec3, _context: EvaluationContext): number {
+    void _context;
+    toLocalPoint(position, this.target, this.position, this.local);
+    const hx = this.width * 0.5;
+    const hy = this.height * 0.5;
+    const hz = this.depth * 0.5;
+    const dx = Math.abs(this.local.x) - hx;
+    const dy = Math.abs(this.local.y) - hy;
+    const dz = this.depth > 0 ? Math.abs(this.local.z) - hz : -Infinity;
+    const outside = Math.max(dx, dy, dz);
+    const raw =
+      outside <= 0
+        ? 1
+        : this.feather > 0
+          ? 1 - outside / this.feather
+          : 0;
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- LineField ---
+export interface LineFieldOptions extends SpatialFieldOptions {
+  /** Segment start point in local/world space. @default { x: -200, y: 0, z: 0 } */
+  from?: Partial<Vec3>;
+  /** Segment end point in local/world space. @default { x: 200, y: 0, z: 0 } */
+  to?: Partial<Vec3>;
+  /** Influence radius around the line segment. @default 120 */
+  radius?: number;
+}
+
+export class LineField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  from: Vec3;
+  to: Vec3;
+  radius: number;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: LineFieldOptions = {}) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.from = { x: options.from?.x ?? -200, y: options.from?.y ?? 0, z: options.from?.z ?? 0 };
+    this.to = { x: options.to?.x ?? 200, y: options.to?.y ?? 0, z: options.to?.z ?? 0 };
+    this.radius = options.radius ?? 120;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
+  }
+
+  sample(position: Vec3, _context: EvaluationContext): number {
+    void _context;
+    toLocalPoint(position, this.target, this.position, this.local);
+    const abx = this.to.x - this.from.x;
+    const aby = this.to.y - this.from.y;
+    const abz = this.to.z - this.from.z;
+    const apx = this.local.x - this.from.x;
+    const apy = this.local.y - this.from.y;
+    const apz = this.local.z - this.from.z;
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    const t = lenSq > 1e-8 ? clamp01((apx * abx + apy * aby + apz * abz) / lenSq) : 0;
+    const dx = apx - abx * t;
+    const dy = apy - aby * t;
+    const dz = apz - abz * t;
+    const d = Math.hypot(dx, dy, dz);
+    const raw = 1 - d / Math.max(1e-6, this.radius);
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- GradientField ---
+export interface GradientFieldOptions extends SpatialFieldOptions {
+  /** Gradient direction angle in degrees (`0` = +X left-to-right). @default 0 */
+  angle?: number;
+  /** Span length in world units across which influence ramps `0 → 1`. @default 600 */
+  length?: number;
+}
+
+export class GradientField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  angle: number;
+  length: number;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: GradientFieldOptions = {}) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.angle = options.angle ?? 0;
+    this.length = options.length ?? 600;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "linear");
+  }
+
+  sample(position: Vec3, _context: EvaluationContext): number {
+    void _context;
+    toLocalPoint(position, this.target, this.position, this.local);
+    const rad = (this.angle * Math.PI) / 180;
+    const proj = this.local.x * Math.cos(rad) + this.local.y * Math.sin(rad);
+    const raw = proj / Math.max(1e-6, this.length) + 0.5;
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- NoiseField ---
+export interface NoiseFieldOptions {
+  /** Spatial frequency scale (smaller = broader waves). @default 0.004 */
+  scale?: number;
+  /** Temporal animation speed. @default 0.35 */
+  speed?: number;
+  /** Enable or freeze temporal animation. @default true */
+  animate?: boolean;
+  /** Seamless circular loop duration in seconds (`0` = infinite scroll). @default 0 */
+  loopPeriod?: number;
+  /** Domain offset shifting the noise pattern. @default { x: 0, y: 0, z: 0 } */
+  offset?: Partial<Vec3>;
+  /** FBM octaves (`1..8`). @default 3 */
+  octaves?: number;
+  /** Frequency multiplier per octave. @default 2.02 */
+  lacunarity?: number;
+  /** Amplitude decay per octave (`0..1`). @default 0.5 */
+  persistence?: number;
+  /** Deterministic PRNG seed. @default 1337 */
+  seed?: number;
+  /** Ridge multifractal shaping (`1 - |2n - 1|`) for sharp crests. @default false */
+  ridge?: boolean;
+  /** Additive brightness bias before clamping (`-1..1`). @default 0 */
+  bias?: number;
+  /** Contrast power curve (`1` = neutral). @default 1 */
+  contrast?: number;
+  /** Global strength multiplier. @default 1 */
+  strength?: number;
+  /** Invert output (`1 - value`). @default false */
+  invert?: boolean;
+  /** Sampling plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). @default "xy" */
+  plane?: "xy" | "xz";
+  /** Falloff curve preset or custom function. @default "linear" */
+  falloff?: FalloffInput;
+}
+
+export class NoiseField implements Field {
+  scale: number;
+  speed: number;
+  animate: boolean;
+  loopPeriod: number;
+  offset: Partial<Vec3>;
+  octaves: number;
+  lacunarity: number;
+  persistence: number;
+  seed: number;
+  ridge: boolean;
+  bias: number;
+  contrast: number;
+  strength: number;
+  invert: boolean;
+  plane: "xy" | "xz";
+  private falloffFn: FalloffFn;
+
+  constructor(options: NoiseFieldOptions = {}) {
+    this.scale = options.scale ?? 0.004;
+    this.speed = options.speed ?? 0.35;
+    this.animate = options.animate ?? true;
+    this.loopPeriod = options.loopPeriod ?? 0;
+    this.offset = options.offset ?? {};
+    this.octaves = options.octaves ?? 3;
+    this.lacunarity = options.lacunarity ?? 2.02;
+    this.persistence = options.persistence ?? 0.5;
+    this.seed = options.seed ?? 1337;
+    this.ridge = options.ridge ?? false;
+    this.bias = options.bias ?? 0;
+    this.contrast = options.contrast ?? 1;
+    this.strength = options.strength ?? 1;
+    this.invert = options.invert ?? false;
+    this.plane = options.plane ?? "xy";
+    this.falloffFn = resolveFalloff(options.falloff ?? "linear");
+  }
+
+  sample(position: Vec3, context: EvaluationContext): number {
+    let tx = this.offset.x ?? 0;
+    let ty = this.offset.y ?? 0;
+    if (this.animate) {
+      if (this.loopPeriod > 0) {
+        const angle = (context.time / this.loopPeriod) * Math.PI * 2;
+        const r = this.speed * 2;
+        tx += Math.cos(angle) * r;
+        ty += Math.sin(angle) * r;
+      } else {
+        const t = context.time * this.speed;
+        tx += t;
+        ty -= t * 0.65;
+      }
+    }
+    const sy = this.plane === "xz" ? position.z : position.y;
+    let n = fbm2D(
+      position.x * this.scale + tx,
+      sy * this.scale + ty,
+      this.seed,
+      this.octaves,
+      this.lacunarity,
+      this.persistence,
+    );
+    if (this.ridge) {
+      n = 1 - Math.abs(n * 2 - 1);
+    }
+    n = clamp01(n + this.bias);
+    const shaped = this.contrast !== 1 ? Math.pow(n, Math.max(0.05, this.contrast)) : n;
+    return finalizeInfluence(shaped, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- WaveField ---
+export interface WaveFieldOptions extends SpatialFieldOptions {
+  /** Wave propagation mode (`"radial"` ripple or `"linear"` traveling wave). @default "radial" */
+  mode?: "radial" | "linear";
+  /** Wavelength in world units. @default 180 */
+  wavelength?: number;
+  /** Wave speed in cycles per second. @default 1.2 */
+  speed?: number;
+  /** Linear wave direction in degrees (ignored when `mode === "radial"`). @default 0 */
+  angle?: number;
+  /** Optional damping radius (`0` = infinite wave). @default 0 */
+  dampingRadius?: number;
+  /** Sampling plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). @default "xy" */
+  plane?: "xy" | "xz";
+}
+
+export class WaveField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  mode: "radial" | "linear";
+  wavelength: number;
+  speed: number;
+  angle: number;
+  dampingRadius: number;
+  plane: "xy" | "xz";
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: WaveFieldOptions = {}) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.mode = options.mode ?? "radial";
+    this.wavelength = options.wavelength ?? 180;
+    this.speed = options.speed ?? 1.2;
+    this.angle = options.angle ?? 0;
+    this.dampingRadius = options.dampingRadius ?? 0;
+    this.plane = options.plane ?? "xy";
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "linear");
+  }
+
+  sample(position: Vec3, context: EvaluationContext): number {
+    toLocalPoint(position, this.target, this.position, this.local);
+    const py = this.plane === "xz" ? this.local.z : this.local.y;
+    let dist: number;
+    if (this.mode === "linear") {
+      const rad = (this.angle * Math.PI) / 180;
+      dist = this.local.x * Math.cos(rad) + py * Math.sin(rad);
+    } else {
+      dist = Math.hypot(this.local.x, py);
+    }
+    const phase = (dist / Math.max(1e-4, this.wavelength) - context.time * this.speed) * Math.PI * 2;
+    let raw = Math.sin(phase) * 0.5 + 0.5;
+    if (this.dampingRadius > 0) {
+      const damp = clamp01(1 - Math.abs(dist) / this.dampingRadius);
+      raw *= damp;
+    }
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- CurveField ---
+export interface CurveFieldOptions extends SpatialFieldOptions {
+  /** Ordered polyline control points defining the curve. */
+  points: Vec3[];
+  /** Influence radius around the curve. @default 100 */
+  radius?: number;
+}
+
+export class CurveField implements Field {
+  target: Node | null;
+  position: Partial<Vec3>;
+  points: Vec3[];
+  radius: number;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+  private local: Vec3 = { x: 0, y: 0, z: 0 };
+
+  constructor(options: CurveFieldOptions) {
+    this.target = options.target ?? null;
+    this.position = options.position ?? {};
+    this.points = options.points;
+    this.radius = options.radius ?? 100;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
+  }
+
+  sample(position: Vec3, _context: EvaluationContext): number {
+    void _context;
+    if (this.points.length === 0) return 0;
+    toLocalPoint(position, this.target, this.position, this.local);
+    let minD = Infinity;
+    if (this.points.length === 1) {
+      const p = this.points[0];
+      minD = Math.hypot(this.local.x - p.x, this.local.y - p.y, this.local.z - p.z);
+    } else {
+      for (let i = 0; i < this.points.length - 1; i++) {
+        const a = this.points[i];
+        const b = this.points[i + 1];
+        const abx = b.x - a.x;
+        const aby = b.y - a.y;
+        const abz = b.z - a.z;
+        const apx = this.local.x - a.x;
+        const apy = this.local.y - a.y;
+        const apz = this.local.z - a.z;
+        const lenSq = abx * abx + aby * aby + abz * abz;
+        const t = lenSq > 1e-8 ? clamp01((apx * abx + apy * aby + apz * abz) / lenSq) : 0;
+        const d = Math.hypot(apx - abx * t, apy - aby * t, apz - abz * t);
+        if (d < minD) minD = d;
+      }
+    }
+    const raw = 1 - minD / Math.max(1e-6, this.radius);
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+  }
+}
+
+// --- CustomField ---
+export interface CustomFieldOptions {
+  /** User-defined mathematical field sampler (typically returning `[0, 1]`). */
+  sample: (position: Vec3, context: EvaluationContext) => number;
+  /** Clamp result to `[0, 1]`. @default true */
+  clamp?: boolean;
+  /** Invert output (`1 - value`). @default false */
+  invert?: boolean;
+  /** Optional falloff curve applied after sampling. @default "linear" */
+  falloff?: FalloffInput;
+  /** Strength multiplier. @default 1 */
+  strength?: number;
+}
+
+export class CustomField implements Field {
+  private sampler: (position: Vec3, context: EvaluationContext) => number;
+  clamp: boolean;
+  invert: boolean;
+  strength: number;
+  private falloffFn: FalloffFn;
+
+  constructor(options: CustomFieldOptions) {
+    this.sampler = options.sample;
+    this.clamp = options.clamp ?? true;
+    this.invert = options.invert ?? false;
+    this.strength = options.strength ?? 1;
+    this.falloffFn = resolveFalloff(options.falloff ?? "linear");
+  }
+
+  sample(position: Vec3, context: EvaluationContext): number {
+    let v = this.sampler(position, context);
+    if (this.clamp) v = clamp01(v);
+    v = this.falloffFn(v);
+    if (this.invert) v = 1 - v;
+    v *= this.strength;
+    return this.clamp ? clamp01(v) : v;
+  }
+}
+
+// --- FieldStack ---
+export type FieldCombineOp =
+  | "add"
+  | "subtract"
+  | "multiply"
+  | "min"
+  | "max"
+  | "invert"
+  | "custom";
+
+interface FieldLayer {
+  field: Field | null;
+  op: FieldCombineOp;
+  weight: number;
+  blend?: (current: number, incoming: number) => number;
+}
+
+/**
+ * Combines multiple `Field`s sequentially using `add`, `subtract`, `multiply`,
+ * `min`, `max`, `invert`, or custom blend functions.
+ * Implements `Field` itself so it can be passed anywhere a normal field is accepted.
+ */
+export class FieldStack implements Field {
+  private layers: FieldLayer[] = [];
+
+  add(field: Field, weight = 1): this {
+    this.layers.push({ field, op: "add", weight });
+    return this;
+  }
+
+  subtract(field: Field, weight = 1): this {
+    this.layers.push({ field, op: "subtract", weight });
+    return this;
+  }
+
+  multiply(field: Field, weight = 1): this {
+    this.layers.push({ field, op: "multiply", weight });
+    return this;
+  }
+
+  min(field: Field, weight = 1): this {
+    this.layers.push({ field, op: "min", weight });
+    return this;
+  }
+
+  max(field: Field, weight = 1): this {
+    this.layers.push({ field, op: "max", weight });
+    return this;
+  }
+
+  invert(): this {
+    this.layers.push({ field: null, op: "invert", weight: 1 });
+    return this;
+  }
+
+  blend(field: Field, fn: (current: number, incoming: number) => number, weight = 1): this {
+    this.layers.push({ field, op: "custom", weight, blend: fn });
+    return this;
+  }
+
+  clear(): this {
+    this.layers.length = 0;
+    return this;
+  }
+
+  sample(position: Vec3, context: EvaluationContext): number {
+    let acc = 0;
+    for (let i = 0; i < this.layers.length; i++) {
+      const layer = this.layers[i];
+      if (layer.op === "invert") {
+        acc = 1 - clamp01(acc);
+        continue;
+      }
+      if (!layer.field) continue;
+      const incoming = layer.field.sample(position, context) * layer.weight;
+      switch (layer.op) {
+        case "add":
+          acc = clamp01(acc + incoming);
+          break;
+        case "subtract":
+          acc = clamp01(acc - incoming);
+          break;
+        case "multiply":
+          acc = i === 0 ? clamp01(incoming) : clamp01(acc * incoming);
+          break;
+        case "min":
+          acc = i === 0 ? clamp01(incoming) : Math.min(acc, clamp01(incoming));
+          break;
+        case "max":
+          acc = Math.max(acc, clamp01(incoming));
+          break;
+        case "custom":
+          acc = layer.blend ? clamp01(layer.blend(acc, incoming)) : acc;
+          break;
+      }
+    }
+    return clamp01(acc);
+  }
+}

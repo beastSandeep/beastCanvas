@@ -355,6 +355,120 @@ export abstract class Shape extends Node {
     this.opacity = target;
   }
 
+  /** Deterministic opacity flicker (great for neon signs, holograms, glitches). */
+  *flicker(intensity = 0.55, frequency = 18, seed = 1337, duration = 1.2): ThreadGenerator {
+    const baseOp = this.opacity;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const pulse = Math.sin(elapsed * frequency * Math.PI * 2 + seed) * 0.5 + 0.5;
+      const dip = pulse > 0.65 ? intensity : 0;
+      this.opacity = clamp01(baseOp * (1 - dip));
+      elapsed += yield;
+    }
+    this.opacity = baseOp;
+  }
+
+  /** Smoothly cycles this shape's hue using `this.fx.hue`. */
+  *colorCycle(speedDegPerSec = 120, duration = 3.0): ThreadGenerator {
+    const baseHue = this.fx.hue();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.fx.hue(baseHue + elapsed * speedDegPerSec);
+      elapsed += yield;
+    }
+    this.fx.hue(baseHue);
+  }
+
+  /** Smoothly shifts fill color from current (or `from`) to `to`. */
+  *colorShift(
+    to: SolidColorInput,
+    duration = 0.8,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    yield* this.fillTo(to, duration, ease);
+  }
+
+  /** GPU noise-threshold dissolve reveal (`1 -> 0`) using `this.fx.dissolve`. */
+  *dissolveIn(duration = 0.8, ease: EasingFn = Easing.easeOutCubic): ThreadGenerator {
+    this.opacity = 1;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.fx.dissolve(1 - p);
+      elapsed += yield;
+    }
+    this.fx.dissolve(0);
+  }
+
+  /** GPU noise-threshold dissolve exit (`0 -> 1`) using `this.fx.dissolve`. */
+  *dissolveOut(duration = 0.8, ease: EasingFn = Easing.easeInCubic): ThreadGenerator {
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.fx.dissolve(p);
+      elapsed += yield;
+    }
+    this.fx.dissolve(1);
+  }
+
+  /** Smooth vertical/horizontal reveal combining slide + fade. */
+  *reveal(distance = 48, duration = 0.65, ease: EasingFn = Easing.easeOutCubic): ThreadGenerator {
+    const targetY = this.position.y();
+    this.opacity = 0;
+    this.position.y(targetY - distance);
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.y(lerp(targetY - distance, targetY, p));
+      this.opacity = clamp01(p * 1.4);
+      elapsed += yield;
+    }
+    this.position.y(targetY);
+    this.opacity = 1;
+  }
+
+  /** Smooth horizontal scale wipe reveal/hide. */
+  *wipe(mode: "in" | "out" = "in", duration = 0.6, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
+    const baseSx = Math.abs(this.scale.x()) || 1;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
+      const k = mode === "in" ? p : 1 - p;
+      this.scale.x(Math.max(0.0001, baseSx * k));
+      elapsed += yield;
+    }
+    this.scale.x(mode === "in" ? baseSx : 0);
+  }
+
+  /** Boolean **subtract** (`this − other`): cuts `other`'s silhouette cleanly out of this shape using WebGL2 masking. */
+  subtract(other: Shape): this {
+    this.mask = other;
+    this.invertMask = true;
+    return this;
+  }
+
+  /** Boolean **intersect** (`this ∩ other`): keeps only the overlapping region between this shape and `other`. */
+  intersect(other: Shape): this {
+    this.mask = other;
+    this.invertMask = false;
+    return this;
+  }
+
+  /** Clears any active boolean mask (`subtract` / `intersect`) on this shape. */
+  clearBoolean(): this {
+    this.mask = null;
+    this.invertMask = false;
+    return this;
+  }
+
+  /** Applies a boolean operation (`"union"`, `"subtract"`, `"intersect"`) directly with another shape. */
+  boolean(other: Shape, op: "union" | "subtract" | "intersect"): this {
+    if (op === "subtract") return this.subtract(other);
+    if (op === "intersect") return this.intersect(other);
+    // For "union", clear mask and keep both shapes visible together (attach as sibling or render together)
+    return this.clearBoolean();
+  }
+
   /** Renders this shape using its computed world `model` matrix and `worldOpacity`. */
   abstract draw(
     ctx: GLContext,
