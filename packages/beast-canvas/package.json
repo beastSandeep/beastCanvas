@@ -1,6 +1,6 @@
 {
   "name": "beast-canvas",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A WebGL-based animation and graphics library",
   "type": "module",
   "author": "Sandeep Singh",
