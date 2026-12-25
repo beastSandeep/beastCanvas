@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Beast Canvas Capture</title>
+    <style>
+      html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <canvas id="beast-canvas" width="960" height="540"></canvas>
+    <script type="module">
+      import { createStudio } from "beast-canvas";
+      import referenceRecreation from "/src/scenes/19-reference-recreation.ts";
+
+      const studio = createStudio({
+        canvas: "#beast-canvas",
+        scenes: [referenceRecreation],
+        width: 1920,
+        height: 1080,
+        previewScale: 0.5,
+        dpr: 1,
+        fps: 60,
+        debug: false,
+        showDebugOverlay: false,
+        background: "#0b1120",
+        title: "Capture",
+      });
+      studio.pause();
+
+      window.__studio = studio;
+      window.__captureReady = true;
+      window.__captureAt = (timeSec) => {
+        studio.seek(timeSec);
+        const canvas = document.querySelector("#beast-canvas");
+        if (!canvas) throw new Error("Canvas #beast-canvas not found");
+        const gl = canvas.getContext("webgl2");
+        if (gl) gl.finish();
+        return {
+          width: canvas.width,
+          height: canvas.height,
+          dataUrl: canvas.toDataURL("image/png"),
+        };
+      };
+    </script>
+  </body>
+</html>

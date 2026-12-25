@@ -255,16 +255,16 @@ export class Cylinder extends Shape {
     this.shininess = options.shininess ?? 40;
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     if (worldOpacity < 1) return false;
-    return !Color.hasAlpha(this.fill);
+    return !Color.hasAlpha(this.fill());
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const gpu = getCylinderGPU(
       ctx,
@@ -284,7 +284,7 @@ export class Cylinder extends Shape {
       uNormalMatrix: this.normalMatrix,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, gpu.program) : Material.emptyUniforms()),
     });
@@ -309,5 +309,25 @@ export class Cylinder extends Shape {
       gpu.vao.bind();
       gl.drawElements(gl.TRIANGLES, gpu.triCount, gl.UNSIGNED_SHORT, 0);
     }
+  }
+}
+
+export interface ConeOptions extends Omit<CylinderOptions, "radiusTop" | "radiusBottom"> {
+  /** Base radius of the cone (defaults to `70`). */
+  radius?: number;
+}
+
+/**
+ * 3D Cone primitive built on `Cylinder` (`radiusTop = 0`) with full Blinn-Phong lighting
+ * and Solid / Wireframe / Vertex / Normals view modes.
+ */
+export class Cone extends Cylinder {
+  constructor(options: ConeOptions = {}) {
+    super({
+      ...options,
+      radiusTop: 0,
+      radiusBottom: options.radius ?? 70,
+      height: options.height ?? 150,
+    });
   }
 }

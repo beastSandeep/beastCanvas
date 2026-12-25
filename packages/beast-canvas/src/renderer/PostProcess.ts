@@ -95,6 +95,11 @@ uniform float uDissolve;
 uniform float uHalftone;
 uniform float uDither;
 uniform float uOutline;
+uniform float uEmboss;
+uniform float uMirror;
+uniform float uKaleidoscope;
+uniform float uTile;
+uniform float uInfiniteZoom;
 uniform float uHasBloom;
 uniform float uPreserveAlpha;
 
@@ -120,6 +125,38 @@ void main() {
     vec2 centered = uv - 0.5;
     float r2 = dot(centered, centered);
     uv = 0.5 + centered * (1.0 + uBarrel * 1.15 * r2);
+  }
+
+  // 0a2. Symmetry, Mirror, Kaleidoscope, Tile & Infinite Zoom UV warps
+  if (uInfiniteZoom > 0.001) {
+    vec2 p = uv - 0.5;
+    float r = max(length(p), 0.001);
+    float a = atan(p.y, p.x);
+    float logR = fract(log(r) * 1.4 - uTime * uInfiniteZoom * 0.6);
+    float nr = exp(logR / 1.4) * 0.45;
+    uv = 0.5 + vec2(cos(a), sin(a)) * nr;
+  }
+  if (uKaleidoscope > 1.5) {
+    vec2 p = uv - 0.5;
+    float seg = 6.2831853 / floor(uKaleidoscope);
+    float a = atan(p.y, p.x) + uTime * 0.15;
+    a = mod(a, seg);
+    a = abs(a - seg * 0.5);
+    float r = length(p);
+    uv = 0.5 + vec2(cos(a), sin(a)) * r;
+  }
+  if (uMirror > 0.5) {
+    if (uMirror < 1.5) {
+      uv.x = uv.x > 0.5 ? 1.0 - uv.x : uv.x;
+    } else if (uMirror < 2.5) {
+      uv.y = uv.y > 0.5 ? 1.0 - uv.y : uv.y;
+    } else {
+      uv.x = uv.x > 0.5 ? 1.0 - uv.x : uv.x;
+      uv.y = uv.y > 0.5 ? 1.0 - uv.y : uv.y;
+    }
+  }
+  if (uTile > 1.01) {
+    uv = fract(uv * uTile);
   }
 
   // 0b. Pixelate / Mosaic block sampling (0..1)
@@ -239,6 +276,15 @@ void main() {
     color = mix(color, vec3(0.22, 0.74, 0.97), edge * clamp(uOutline, 0.0, 1.0));
   }
 
+  // 6d2. Surface Emboss relief (0..1)
+  if (uEmboss > 0.001) {
+    vec2 ee = vec2(0.0022);
+    float a1 = dot(texture(uTex, clamp(uv - ee, 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float a2 = dot(texture(uTex, clamp(uv + ee, 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float emb = clamp(0.5 + (a2 - a1) * 3.2, 0.0, 1.0);
+    color = mix(color, vec3(emb), clamp(uEmboss, 0.0, 1.0));
+  }
+
   // 6e. Noise Dissolve with subtle glowing edge (0..1)
   if (uDissolve > 0.001) {
     float dn = hash12(floor(uv * 160.0));
@@ -260,14 +306,15 @@ void main() {
 
   if (uPreserveAlpha > 0.5) {
     if (alpha <= 0.001) discard;
-    fragColor = vec4(clamp(color, 0.0, 1.0), alpha);
+    vec3 unpremul = base.a > 0.001 ? clamp(color / base.a, 0.0, 1.0) : color;
+    fragColor = vec4(unpremul, alpha);
   } else {
     fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
   }
 }
 `;
 
-// Pass D: Alpha masking composite (normal or inverted cutout)
+// Pass D: Alpha/luma/red masking composite (normal or inverted cutout)
 const MASK_FRAG = /* glsl */ `#version 300 es
 precision highp float;
 
@@ -275,15 +322,24 @@ in vec2 vUv;
 uniform sampler2D uContentTex;
 uniform sampler2D uMaskTex;
 uniform float uInvertMask;
+uniform int uMaskChannel;
 out vec4 fragColor;
 
 void main() {
   vec4 content = texture(uContentTex, vUv);
-  float maskA = texture(uMaskTex, vUv).a;
-  float factor = uInvertMask > 0.5 ? (1.0 - maskA) : maskA;
+  vec4 m = texture(uMaskTex, vUv);
+  // Multiply luma/red by mask alpha so transparent texels (e.g. white RGB with a = 0) never leak dots
+  float maskVal = uMaskChannel == 1
+    ? dot(m.rgb, vec3(0.299, 0.587, 0.114)) * m.a
+    : uMaskChannel == 2
+      ? m.r * m.a
+      : m.a;
+  float factor = uInvertMask > 0.5 ? (1.0 - maskVal) : maskVal;
   float alpha = content.a * factor;
   if (alpha <= 0.001) discard;
-  fragColor = vec4(content.rgb, alpha);
+  // Un-premultiply content RGB because shapeFbo was blended onto transparent black
+  vec3 rgb = content.a > 0.001 ? clamp(content.rgb / content.a, 0.0, 1.0) : vec3(0.0);
+  fragColor = vec4(rgb, alpha);
 }
 `;
 
@@ -375,6 +431,11 @@ export class PostProcess {
   readonly halftoneSignal = new Signal(0);
   readonly ditherSignal = new Signal(0);
   readonly outlineSignal = new Signal(0);
+  readonly embossSignal = new Signal(0);
+  readonly mirrorSignal = new Signal(0);
+  readonly kaleidoscopeSignal = new Signal(0);
+  readonly tileSignal = new Signal(1);
+  readonly infiniteZoomSignal = new Signal(0);
 
   readonly bloom: NumberSignal<this>;
   readonly grain: NumberSignal<this>;
@@ -399,6 +460,11 @@ export class PostProcess {
   readonly halftone: NumberSignal<this>;
   readonly dither: NumberSignal<this>;
   readonly outline: NumberSignal<this>;
+  readonly emboss: NumberSignal<this>;
+  readonly mirror: NumberSignal<this>;
+  readonly kaleidoscope: NumberSignal<this>;
+  readonly tile: NumberSignal<this>;
+  readonly infiniteZoom: NumberSignal<this>;
 
   constructor() {
     this.bloom = this.bloomSignal.accessor(this);
@@ -424,6 +490,11 @@ export class PostProcess {
     this.halftone = this.halftoneSignal.accessor(this);
     this.dither = this.ditherSignal.accessor(this);
     this.outline = this.outlineSignal.accessor(this);
+    this.emboss = this.embossSignal.accessor(this);
+    this.mirror = this.mirrorSignal.accessor(this);
+    this.kaleidoscope = this.kaleidoscopeSignal.accessor(this);
+    this.tile = this.tileSignal.accessor(this);
+    this.infiniteZoom = this.infiniteZoomSignal.accessor(this);
   }
 
   /** Resets all effects and filters to neutral defaults. */
@@ -451,6 +522,11 @@ export class PostProcess {
     this.halftoneSignal.set(0);
     this.ditherSignal.set(0);
     this.outlineSignal.set(0);
+    this.embossSignal.set(0);
+    this.mirrorSignal.set(0);
+    this.kaleidoscopeSignal.set(0);
+    this.tileSignal.set(1);
+    this.infiniteZoomSignal.set(0);
   }
 
   /** Returns `true` when at least one effect or filter differs from its neutral default. */
@@ -478,11 +554,16 @@ export class PostProcess {
       this.dissolveSignal.get() > 0.001 ||
       this.halftoneSignal.get() > 0.001 ||
       this.ditherSignal.get() > 0.001 ||
-      this.outlineSignal.get() > 0.001
+      this.outlineSignal.get() > 0.001 ||
+      this.embossSignal.get() > 0.001 ||
+      this.mirrorSignal.get() > 0.001 ||
+      this.kaleidoscopeSignal.get() > 1.5 ||
+      this.tileSignal.get() > 1.01 ||
+      this.infiniteZoomSignal.get() > 0.001
     );
   }
 
-  /** Composites `contentTex` masked by `maskTex` alpha onto the currently bound draw target. */
+  /** Composites `contentTex` masked by `maskTex` (`alpha`, `luma`, or `red`) onto the currently bound draw target. */
   static compositeMasked(
     ctx: GLContext,
     contentTex: WebGLTexture,
@@ -490,6 +571,8 @@ export class PostProcess {
     width: number,
     height: number,
     invertMask = false,
+    maskChannel: "alpha" | "luma" | "red" = "alpha",
+    preserveBlend = false,
   ): void {
     const gl = ctx.gl;
     const gpu = getPostGPU(ctx, width, height);
@@ -497,7 +580,11 @@ export class PostProcess {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (!preserveBlend) {
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    const channelIndex = maskChannel === "luma" ? 1 : maskChannel === "red" ? 2 : 0;
 
     gpu.vao.bind();
     gpu.mask.use();
@@ -509,9 +596,14 @@ export class PostProcess {
       uContentTex: 0,
       uMaskTex: 1,
       uInvertMask: invertMask ? 1 : 0,
+      uMaskChannel: channelIndex,
     });
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // Unbind both texture units so FBO attachments can be safely redrawn next frame without feedback loops
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   /** Runs the multi-pass separable post-processing & filter pipeline from `sourceTex`. */
@@ -658,11 +750,20 @@ export class PostProcess {
       uHalftone: this.halftoneSignal.get(),
       uDither: this.ditherSignal.get(),
       uOutline: this.outlineSignal.get(),
+      uEmboss: this.embossSignal.get(),
+      uMirror: this.mirrorSignal.get(),
+      uKaleidoscope: this.kaleidoscopeSignal.get(),
+      uTile: this.tileSignal.get(),
+      uInfiniteZoom: this.infiniteZoomSignal.get(),
       uHasBloom: hasBloom ? 1 : 0,
       uPreserveAlpha: preserveAlpha ? 1 : 0,
     });
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // Unbind both texture units so FBO attachments can be safely redrawn next frame without feedback loops
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 }

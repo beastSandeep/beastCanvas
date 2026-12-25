@@ -13,7 +13,7 @@ struct Particle {
   pos: vec4<f32>,   // xyz = position, w = lifeRatio (0..1)
   vel: vec4<f32>,   // xyz = velocity, w = speed
   color: vec4<f32>, // rgba
-  meta: vec4<f32>,  // x = age, y = life, z = size, w = seed
+  info: vec4<f32>,  // x = age, y = life, z = size, w = seed
 };
 
 struct ForceField {
@@ -73,12 +73,12 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   var pos = p.pos.xyz;
   var vel = p.vel.xyz;
-  var age = p.meta.x + dt;
-  let life = max(p.meta.y, 0.2);
+  var age = p.info.x + dt;
+  let life = max(p.info.y, 0.2);
 
   // Deterministic respawn when lifetime expires
   if (age >= life) {
-    let rSeed = p.meta.w + floor(t * 7.0) * 19.31 + f32(idx) * 0.17;
+    let rSeed = p.info.w + floor(t * 7.0) * 19.31 + f32(idx) * 0.17;
     let dir = normalize(hash3(rSeed) + vec3<f32>(0.0001));
     let rad = sim.emitter.w * pow(hash11(rSeed + 3.7), 0.5);
     pos = sim.emitter.xyz + dir * rad;
@@ -128,8 +128,8 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else if (kind == 3) {
       // Turbulence (smooth divergence-like 3D sine curl)
       acc += pseudoCurl(pos - fPos, t) * strength * weight;
-    } else if (kind == 4) {
-      // Drag
+    } else if (kind == 4 || kind == 8) {
+      // Drag / Friction
       dragSum += strength * weight;
     } else if (kind == 5) {
       // Gravity
@@ -177,7 +177,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   p.pos = vec4<f32>(pos, lifeRatio);
   p.vel = vec4<f32>(vel, speed);
   p.color = col;
-  p.meta.x = age;
+  p.info.x = age;
   particles[idx] = p;
 }
 `;
@@ -187,7 +187,7 @@ struct Particle {
   pos: vec4<f32>,
   vel: vec4<f32>,
   color: vec4<f32>,
-  meta: vec4<f32>,
+  info: vec4<f32>,
 };
 
 struct RenderUniforms {
@@ -221,7 +221,7 @@ fn vs_main(
   );
   let corner = quad[vid];
   let p = particles[iid];
-  let size = max(p.meta.z, 1.0);
+  let size = max(p.info.z, 1.0);
   let worldPos = p.pos.xyz + (u.camRight.xyz * corner.x + u.camUp.xyz * corner.y) * size;
 
   var out: VSOut;

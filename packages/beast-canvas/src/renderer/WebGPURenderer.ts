@@ -280,7 +280,7 @@ export class WebGPURenderer {
     const collect = (node: Shape, parent: Matrix4 | null, parentOpacity: number) => {
       node.syncReactiveProps();
       if (!node.visible) return;
-      const opacity = parentOpacity * node.opacity;
+      const opacity = parentOpacity * node.opacity();
       if (opacity <= 0.001) return;
       const local = node.getMatrix();
       const world = parent ? new Matrix4(parent).multiply(local) : new Matrix4(local);
@@ -326,7 +326,7 @@ export class WebGPURenderer {
       this.mvp.set(viewProj).multiply(item.world);
 
       if (s instanceof Cube) {
-        const fill = Color.toRGBA(s.fill as SolidColorInput);
+        const fill = Color.toRGBA(s.fill() as SolidColorInput);
         const u = this.uniformScratch;
         const m = new Matrix4(this.mvp).scale(s.width, s.height, s.depth);
         u.set(m.elements, 0);
@@ -341,7 +341,7 @@ export class WebGPURenderer {
         pass.drawIndexed(CUBE_INDICES.length);
         this.stats.drawCalls++;
       } else if (s instanceof Mesh3D) {
-        const fill = Color.toRGBA(s.fill as SolidColorInput);
+        const fill = Color.toRGBA(s.fill() as SolidColorInput);
         const u = this.uniformScratch;
         u.set(this.mvp.elements, 0);
         u.set(item.world.elements, 16);
@@ -355,13 +355,13 @@ export class WebGPURenderer {
         pass.drawIndexed(gpuMesh.count);
         this.stats.drawCalls++;
       } else if (s instanceof Rect) {
-        const fill = Color.toRGBA(s.fill as SolidColorInput);
-        const stroke = Color.toRGBA(s.stroke);
+        const fill = Color.toRGBA(s.fill() as SolidColorInput);
+        const stroke = Color.toRGBA(s.stroke());
         const u = this.uniformScratch;
         u.set(this.mvp.elements, 0);
-        u[16] = s.width;
-        u[17] = s.height;
-        u[18] = s.radius;
+        u[16] = s.width();
+        u[17] = s.height();
+        u[18] = s.radius();
         u[19] = 0;
         u.set(fill, 20);
         u[24] = stroke[0];
@@ -375,14 +375,14 @@ export class WebGPURenderer {
         pass.draw(4);
         this.stats.drawCalls++;
       } else if (s instanceof Circle) {
-        const fill = Color.toRGBA(s.fill as SolidColorInput);
-        const stroke = Color.toRGBA(s.stroke);
-        const d = s.radius * 2;
+        const fill = Color.toRGBA(s.fill() as SolidColorInput);
+        const stroke = Color.toRGBA(s.stroke());
+        const d = s.radius() * 2;
         const u = this.uniformScratch;
         u.set(this.mvp.elements, 0);
         u[16] = d;
         u[17] = d;
-        u[18] = s.radius;
+        u[18] = s.radius();
         u[19] = 1;
         u.set(fill, 20);
         u[24] = stroke[0];
@@ -396,13 +396,13 @@ export class WebGPURenderer {
         pass.draw(4);
         this.stats.drawCalls++;
       } else if (s instanceof Triangle) {
-        const fill = Color.toRGBA(s.fill as SolidColorInput);
-        const stroke = Color.toRGBA(s.stroke);
+        const fill = Color.toRGBA(s.fill() as SolidColorInput);
+        const stroke = Color.toRGBA(s.stroke());
         const u = this.uniformScratch;
         u.set(this.mvp.elements, 0);
-        u[16] = s.width;
-        u[17] = s.height;
-        u[18] = 0;
+        u[16] = s.width();
+        u[17] = s.height();
+        u[18] = s.radius();
         u[19] = 2;
         u.set(fill, 20);
         u[24] = stroke[0];

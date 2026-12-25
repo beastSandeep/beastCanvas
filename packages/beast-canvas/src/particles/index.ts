@@ -1,5 +1,5 @@
-export { ParticleSystem } from "./ParticleSystem";
-export { FORCE_KIND_ID, ParticleForceField } from "./types";
+export { ParticleSystem, ParticleSystem as Particles } from "./ParticleSystem";
+export { FORCE_KIND_ID, ParticleForceField, ParticleForceField as Force } from "./types";
 export type {
   ForceFieldKind,
   ParticleBackendMode,

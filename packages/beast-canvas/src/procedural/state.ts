@@ -201,8 +201,22 @@ export function applyItemStateToShape(item: ItemState, shape: Shape): void {
   shape.position.set(item.position.x, item.position.y, item.position.z);
   shape.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
   shape.scale.set(item.scale.x, item.scale.y, item.scale.z);
-  shape.fill = [item.color[0], item.color[1], item.color[2], item.color[3]];
-  shape.opacity = item.opacity;
+  const nextColor: [number, number, number, number] = [
+    item.color[0],
+    item.color[1],
+    item.color[2],
+    item.color[3],
+  ];
+  if (typeof shape.fill === "function") {
+    shape.fill(nextColor);
+  } else {
+    (shape as unknown as { fill: [number, number, number, number] }).fill = nextColor;
+  }
+  if (typeof shape.opacity === "function") {
+    shape.opacity(item.opacity);
+  } else {
+    (shape as unknown as { opacity: number }).opacity = item.opacity;
+  }
 }
 
 /** Deterministic seeded PRNG (Mulberry32) returning values in `[0, 1)`. */

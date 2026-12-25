@@ -1,4 +1,4 @@
-import { SignalProp } from "../../animation/signal";
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -82,7 +82,8 @@ vec4 evalFill(vec2 uv) {
 
 void main() {
   float d = length(vLocalPos) - uRadius;
-  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+  // Full-pixel isotropic SDF anti-aliasing
+  float aa = max(0.85 * length(vec2(dFdx(d), dFdy(d))), 0.3);
 
   float diameter = max(uRadius * 2.0, 0.0001);
   vec2 normUv = vLocalPos / diameter;
@@ -144,24 +145,27 @@ function getCircleGPU(ctx: GLContext): CircleGPU {
  * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
  */
 export class Circle extends Shape {
-  private _radius: SignalProp<number>;
+  /** Animatable radius signal (`circle.radius()`, `circle.radius(80)`, `yield* circle.radius(80, 0.5)`). */
+  readonly radius: NumberSignal<this>;
+  private reactiveRadius: (() => number) | null = null;
   private mvp = new Matrix4();
 
   constructor(options: CircleOptions = {}) {
     super(options);
-    this._radius = options.radius ?? 50;
+    this.reactiveRadius = typeof options.radius === "function" ? options.radius : null;
+    this.radius = createNumberSignal<this>(
+      this.reactiveRadius ? this.reactiveRadius() : typeof options.radius === "number" ? options.radius : 50,
+      this,
+    );
   }
 
-  get radius(): number {
-    return typeof this._radius === "function" ? this._radius() : this._radius;
-  }
-
-  set radius(value: SignalProp<number>) {
-    this._radius = value;
+  override syncReactiveProps(): void {
+    super.syncReactiveProps();
+    if (this.reactiveRadius) this.radius(this.reactiveRadius());
   }
 
   protected override getHalfSize(): [number, number] {
-    const r = Math.max(0, this.radius);
+    const r = Math.max(0, this.radius());
     return [r, r];
   }
 
@@ -169,10 +173,12 @@ export class Circle extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
+    const r = this.radius();
+    if (r <= 0) return;
     const { program, vao } = getCircleGPU(ctx);
-    const quadSize = Math.max(this.radius, 0) * 2 + Math.max(this.lineWidth, 0) + 4;
+    const quadSize = r * 2 + Math.max(this.lineWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
     const hasSurfaceTex = this.bindSurfaceTexture(ctx, 1);
@@ -180,14 +186,14 @@ export class Circle extends Shape {
     program.setUniforms({
       uMVP: this.mvp,
       uQuadSize: quadSize,
-      uRadius: this.radius,
+      uRadius: r,
       uLineWidth: this.lineWidth,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uSurfaceTex: 1,
       uHasSurfaceTex: hasSurfaceTex ? 1 : 0,
       uTexRepeat: this.fillTextureRepeat,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
     });
 
     vao.bind();

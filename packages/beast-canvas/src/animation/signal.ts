@@ -229,14 +229,17 @@ export function createNumberSignal<TOwner = void>(
   return new Signal<number>(initial).accessor(owner);
 }
 
-/**
- * 3D vector whose `.x`, `.y`, and `.z` properties are callable `Signal`s.
- * Keeps `core/math/Vector.ts` untouched while enabling:
- *   - `yield* rect.position.x(200, 1.0)` (sequential)
- *   - `yield* rect.position.x(200, 1.0).to(0, 1.0)` (chained)
- *   - `yield  rect.rotation.y(180, 1.0)` (parallel)
- */
-export class SignalVector3 {
+/** Input for `SignalVector3` calls: a uniform `number` (applies to all 3 axes) or `[x, y?, z?]` (omitted axes stay unchanged). */
+export type Vec3Input = number | [x: number, y?: number, z?: number];
+
+export interface SignalVector3 {
+  /** Reads the current `[x, y, z]` tuple. */
+  (): [number, number, number];
+  /** Sets provided axes immediately (`y` and `z` are optional and keep their current values). */
+  (value: Vec3Input): this;
+  /** Tweens provided axes over `duration` seconds (`y` and `z` are optional and keep their current values). */
+  (target: Vec3Input, duration: number, ease?: EasingFn): TweenGenerator<Vec3Input>;
+
   readonly xSignal: Signal<number>;
   readonly ySignal: Signal<number>;
   readonly zSignal: Signal<number>;
@@ -245,14 +248,130 @@ export class SignalVector3 {
   readonly y: NumberSignal<this>;
   readonly z: NumberSignal<this>;
 
-  constructor(x = 0, y = 0, z = 0) {
-    this.xSignal = new Signal(x);
-    this.ySignal = new Signal(y);
-    this.zSignal = new Signal(z);
+  set(x: number, y: number, z: number): this;
+  toArray(): [number, number, number];
+  /** Saves the current `[x, y, z]` tuple onto an internal stack. */
+  save(): this;
+  /** Restores the most recently saved `[x, y, z]` tuple immediately or tweens back over `duration` seconds. */
+  restore(duration?: number, ease?: EasingFn): TweenGenerator<Vec3Input> | void;
+}
 
-    this.x = this.xSignal.accessor(this);
-    this.y = this.ySignal.accessor(this);
-    this.z = this.zSignal.accessor(this);
+export interface SignalVector3Constructor {
+  new (x?: number, y?: number, z?: number): SignalVector3;
+  readonly prototype: SignalVector3;
+}
+
+/**
+ * 3D vector whose `.x`, `.y`, and `.z` properties are callable `Signal`s, and which is
+ * itself callable for vector get/set/tween operations.
+ * Keeps `core/math/Vector.ts` untouched while enabling:
+ *   - `rect.position()`                        (read `[x, y, z]`)
+ *   - `rect.position([100, 200])`              (instant set, optional `y`/`z`)
+ *   - `yield* rect.position([100, 200], 0.8)`  (sequential vector tween)
+ *   - `yield* rect.position.x(200, 1.0)`       (single-axis tween)
+ *   - `yield* rect.position.x(200, 1.0).to(0, 1.0)` (chained)
+ */
+class SignalVector3Impl {
+  declare readonly xSignal: Signal<number>;
+  declare readonly ySignal: Signal<number>;
+  declare readonly zSignal: Signal<number>;
+
+  declare readonly x: NumberSignal<SignalVector3>;
+  declare readonly y: NumberSignal<SignalVector3>;
+  declare readonly z: NumberSignal<SignalVector3>;
+
+  private declare savedVec: Array<[number, number, number]>;
+
+  constructor(x = 0, y = 0, z = 0) {
+    const xSignal = new Signal(x);
+    const ySignal = new Signal(y);
+    const zSignal = new Signal(z);
+    const savedVec: Array<[number, number, number]> = [];
+
+    const buildVecTween = (steps: TweenStep<Vec3Input>[]): TweenGenerator<Vec3Input> => {
+      function* runner(): ThreadGenerator {
+        for (const step of steps) {
+          if (step.kind === "wait") {
+            let elapsed = 0;
+            while (elapsed < step.duration) {
+              elapsed += yield;
+            }
+            continue;
+          }
+
+          const fromX = xSignal.get();
+          const fromY = ySignal.get();
+          const fromZ = zSignal.get();
+          const target = step.target;
+          const tx = typeof target === "number" ? target : target[0];
+          const ty = typeof target === "number" ? target : target[1];
+          const tz = typeof target === "number" ? target : target[2];
+          let elapsed = 0;
+          while (elapsed < step.duration) {
+            const raw = step.duration <= 0 ? 1 : clamp01(elapsed / step.duration);
+            const p = step.ease(raw);
+            xSignal.set(lerp(fromX, tx, p));
+            if (ty !== undefined) ySignal.set(lerp(fromY, ty, p));
+            if (tz !== undefined) zSignal.set(lerp(fromZ, tz, p));
+            elapsed += yield;
+          }
+          xSignal.set(tx);
+          if (ty !== undefined) ySignal.set(ty);
+          if (tz !== undefined) zSignal.set(tz);
+        }
+      }
+
+      const gen = runner();
+      const tween: TweenGenerator<Vec3Input> = Object.assign(gen, {
+        to(
+          target: Vec3Input,
+          duration: number,
+          ease: EasingFn = Easing.easeInOutCubic,
+        ): TweenGenerator<Vec3Input> {
+          steps.push({ kind: "to", target, duration, ease });
+          return tween;
+        },
+        wait(duration: number): TweenGenerator<Vec3Input> {
+          steps.push({ kind: "wait", duration });
+          return tween;
+        },
+      });
+      return tween;
+    };
+
+    const fn = function (
+      valueOrTarget?: Vec3Input,
+      duration?: number,
+      ease: EasingFn = Easing.easeInOutCubic,
+    ): [number, number, number] | SignalVector3 | TweenGenerator<Vec3Input> {
+      if (valueOrTarget === undefined) {
+        return [xSignal.get(), ySignal.get(), zSignal.get()];
+      }
+      if (duration !== undefined) {
+        return buildVecTween([{ kind: "to", target: valueOrTarget, duration, ease }]);
+      }
+      if (typeof valueOrTarget === "number") {
+        xSignal.set(valueOrTarget);
+        ySignal.set(valueOrTarget);
+        zSignal.set(valueOrTarget);
+        return fn;
+      }
+      xSignal.set(valueOrTarget[0]);
+      if (valueOrTarget[1] !== undefined) ySignal.set(valueOrTarget[1]);
+      if (valueOrTarget[2] !== undefined) zSignal.set(valueOrTarget[2]);
+      return fn;
+    } as unknown as SignalVector3;
+
+    Object.setPrototypeOf(fn, new.target.prototype);
+    (fn as unknown as { xSignal: Signal<number> }).xSignal = xSignal;
+    (fn as unknown as { ySignal: Signal<number> }).ySignal = ySignal;
+    (fn as unknown as { zSignal: Signal<number> }).zSignal = zSignal;
+    (fn as unknown as { x: NumberSignal<SignalVector3> }).x = xSignal.accessor(fn);
+    (fn as unknown as { y: NumberSignal<SignalVector3> }).y = ySignal.accessor(fn);
+    (fn as unknown as { z: NumberSignal<SignalVector3> }).z = zSignal.accessor(fn);
+    (fn as unknown as { savedVec: Array<[number, number, number]> }).savedVec = savedVec;
+
+    return fn as unknown as SignalVector3Impl;
   }
 
   set(x: number, y: number, z: number): this {
@@ -265,4 +384,21 @@ export class SignalVector3 {
   toArray(): [number, number, number] {
     return [this.xSignal.get(), this.ySignal.get(), this.zSignal.get()];
   }
+
+  save(): this {
+    this.savedVec.push(this.toArray());
+    return this;
+  }
+
+  restore(duration?: number, ease?: EasingFn): TweenGenerator<Vec3Input> | void {
+    if (this.savedVec.length === 0) return;
+    const prev = this.savedVec.pop() as [number, number, number];
+    if (duration !== undefined) {
+      return (this as unknown as SignalVector3)(prev, duration, ease);
+    }
+    this.set(prev[0], prev[1], prev[2]);
+  }
 }
+
+export const SignalVector3: SignalVector3Constructor =
+  SignalVector3Impl as unknown as SignalVector3Constructor;

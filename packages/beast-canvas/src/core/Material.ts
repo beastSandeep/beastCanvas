@@ -223,6 +223,20 @@ export class Material {
     });
   }
 
+  /** Convenience method for animating texture scrolling (e.g., water, energy, conveyors). */
+  scrollUV(vx: number, vy: number, dt: number): this {
+    this.uvOffset[0] = (this.uvOffset[0] + vx * dt) % 1;
+    this.uvOffset[1] = (this.uvOffset[1] + vy * dt) % 1;
+    return this;
+  }
+
+  /** Sets the material UV offset directly. */
+  setUVOffset(u: number, v: number): this {
+    this.uvOffset[0] = u;
+    this.uvOffset[1] = v;
+    return this;
+  }
+
   /** Effective Blinn-Phong shininess derived from `roughness` when `shininess` isn't explicitly set. */
   getEffectiveShininess(fallback = 48): number {
     if (this.shininess !== null) return this.shininess;

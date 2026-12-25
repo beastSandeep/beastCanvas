@@ -81,7 +81,7 @@ export class Layout extends Group {
     if (shape.parent) shape.parent.remove(shape);
     shape.parent = this;
     this.children.splice(clampedIdx, 0, shape);
-    shape.opacity = 0;
+    shape.opacity(0);
     shape.scale.set(0, 0, 1);
 
     let elapsed = 0;
@@ -89,12 +89,12 @@ export class Layout extends Group {
       const raw = clamp01(elapsed / Math.max(1e-6, duration));
       const p = ease(raw);
       shape.scale.set(p, p, 1);
-      shape.opacity = clamp01(raw * 2);
+      shape.opacity(clamp01(raw * 2));
       this.applyLayout();
       elapsed += yield;
     }
     shape.scale.set(1, 1, 1);
-    shape.opacity = 1;
+    shape.opacity(1);
     this.applyLayout();
   }
 
@@ -111,7 +111,7 @@ export class Layout extends Group {
       const raw = clamp01(elapsed / Math.max(1e-6, duration));
       const p = 1 - ease(raw);
       shape.scale.set(startSx * p, startSy * p, 1);
-      shape.opacity = p;
+      shape.opacity(p);
       this.applyLayout();
       elapsed += yield;
     }

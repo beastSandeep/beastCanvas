@@ -368,7 +368,7 @@ export class Img extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const hasTex = this.ensureTexture(ctx);
     if (!hasTex && this.lineWidth <= 0) return;
@@ -389,7 +389,7 @@ export class Img extends Shape {
       uUVScale: computeUVScale(w, h, this._naturalW, this._naturalH, this.fit),
       uRadius: this.radius,
       uLineWidth: this.lineWidth,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uTex: 0,
       uHasTex: hasTex ? 1 : 0,

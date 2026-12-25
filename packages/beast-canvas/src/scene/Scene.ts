@@ -17,6 +17,10 @@ export class Scene {
   readonly shapes: Shape[] = [];
   readonly variables = new SceneVariables();
   background: Color = [0.06, 0.07, 0.1, 1];
+  /** Logical canvas width in world pixels (used by `view.Left`, `view.Right`, etc.). @default 1920 */
+  width = 1920;
+  /** Logical canvas height in world pixels (used by `view.Top`, `view.Bottom`, etc.). @default 1080 */
+  height = 1080;
 
   add(...shapes: Shape[]): this {
     this.shapes.push(...shapes);

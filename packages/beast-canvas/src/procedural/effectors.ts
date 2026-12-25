@@ -3,7 +3,7 @@ import { Color, SolidColorInput } from "../core/Color";
 import type { Node } from "../shapes/Node";
 import { Cloner } from "./Cloner";
 import { Effect, EffectBlend, EffectOptions } from "./effects";
-import { FalloffInput, resolveFalloff } from "./falloff";
+import { FalloffInput, resolveFalloff } from "./fields";
 import { Field } from "./fields";
 import { ColorTuple, createSeededRandom, hash2D, ItemState, Vec3 } from "./state";
 

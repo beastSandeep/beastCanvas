@@ -1,3 +1,4 @@
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -7,9 +8,11 @@ import { Shape, ShapeOptions } from "../Shape";
 
 export interface TriangleOptions extends ShapeOptions {
   /** Base width in world/CSS units (defaults to `100`). */
-  width?: number;
+  width?: SignalProp<number>;
   /** Height in world/CSS units (defaults to `100`). */
-  height?: number;
+  height?: SignalProp<number>;
+  /** Corner rounding radius in world/CSS units (defaults to `0`). */
+  radius?: SignalProp<number>;
 }
 
 // ============================================================================
@@ -38,6 +41,7 @@ precision highp float;
 in vec2 vLocalPos;
 
 uniform vec2 uSize;
+uniform float uRadius;
 uniform float uLineWidth;
 uniform vec4 uStroke;
 uniform float uOpacity;
@@ -93,11 +97,15 @@ float sdTriangleIsosceles(vec2 p, vec2 q) {
 
 void main() {
   // Shift so apex sits at (0, +height/2) and base sits at y = -height/2
-  vec2 q = vec2(max(uSize.x * 0.5, 0.001), -max(uSize.y, 0.001));
-  vec2 triP = vec2(vLocalPos.x, vLocalPos.y - uSize.y * 0.5);
-  float d = sdTriangleIsosceles(triP, q);
+  float maxR = min(uSize.x, uSize.y) * 0.25;
+  float r = clamp(uRadius, 0.0, maxR);
+  vec2 inner = max(uSize - vec2(r * 2.0), vec2(0.002));
+  vec2 q = vec2(max(inner.x * 0.5, 0.001), -max(inner.y, 0.001));
+  vec2 triP = vec2(vLocalPos.x, vLocalPos.y - inner.y * 0.5);
+  float d = sdTriangleIsosceles(triP, q) - r;
 
-  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+  // Full-pixel isotropic SDF anti-aliasing
+  float aa = max(0.85 * length(vec2(dFdx(d), dFdy(d))), 0.3);
 
   vec4 fillSample = evalFill(vLocalPos / max(uSize, vec2(0.0001)));
   float fillMask = 1.0 - smoothstep(-aa, aa, d);
@@ -155,26 +163,56 @@ function getTriangleGPU(ctx: GLContext): TriangleGPU {
  * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
  */
 export class Triangle extends Shape {
-  width: number;
-  height: number;
+  /** Animatable base width signal (`tri.width()`, `tri.width(160)`, `yield* tri.width(160, 0.5)`). */
+  readonly width: NumberSignal<this>;
+  /** Animatable height signal (`tri.height()`, `tri.height(140)`, `yield* tri.height(140, 0.5)`). */
+  readonly height: NumberSignal<this>;
+  /** Animatable corner radius signal (`tri.radius()`, `tri.radius(12)`, `yield* tri.radius(12, 0.5)`). */
+  readonly radius: NumberSignal<this>;
+  private reactiveWidth: (() => number) | null = null;
+  private reactiveHeight: (() => number) | null = null;
+  private reactiveRadius: (() => number) | null = null;
   private mvp = new Matrix4();
 
   constructor(options: TriangleOptions = {}) {
     super(options);
-    this.width = options.width ?? 100;
-    this.height = options.height ?? 100;
+    this.reactiveWidth = typeof options.width === "function" ? options.width : null;
+    this.reactiveHeight = typeof options.height === "function" ? options.height : null;
+    this.reactiveRadius = typeof options.radius === "function" ? options.radius : null;
+    this.width = createNumberSignal<this>(
+      this.reactiveWidth ? this.reactiveWidth() : typeof options.width === "number" ? options.width : 100,
+      this,
+    );
+    this.height = createNumberSignal<this>(
+      this.reactiveHeight ? this.reactiveHeight() : typeof options.height === "number" ? options.height : 100,
+      this,
+    );
+    this.radius = createNumberSignal<this>(
+      this.reactiveRadius ? this.reactiveRadius() : typeof options.radius === "number" ? options.radius : 0,
+      this,
+    );
+  }
+
+  override syncReactiveProps(): void {
+    super.syncReactiveProps();
+    if (this.reactiveWidth) this.width(this.reactiveWidth());
+    if (this.reactiveHeight) this.height(this.reactiveHeight());
+    if (this.reactiveRadius) this.radius(this.reactiveRadius());
   }
 
   protected override getHalfSize(): [number, number] {
-    return [this.width * 0.5, this.height * 0.5];
+    return [this.width() * 0.5, this.height() * 0.5];
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
+    const w = this.width();
+    const h = this.height();
+    if (w <= 0 || h <= 0) return;
     const { program, vao } = getTriangleGPU(ctx);
     // Extra padding prevents acute apex stroke corners from clipping
     const pad = Math.max(this.lineWidth, 0) * 2 + 8;
@@ -183,12 +221,13 @@ export class Triangle extends Shape {
     program.use();
     program.setUniforms({
       uMVP: this.mvp,
-      uQuadSize: [this.width + pad, this.height + pad],
-      uSize: [this.width, this.height],
+      uQuadSize: [w + pad, h + pad],
+      uSize: [w, h],
+      uRadius: this.radius(),
       uLineWidth: this.lineWidth,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
     });
 
     vao.bind();

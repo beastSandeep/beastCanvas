@@ -84,8 +84,9 @@ export function beastCanvasMetaPlugin(options: BeastMetaPluginOptions = {}) {
 
         if (req.method === "GET") {
           if (!fs.existsSync(projectMetaPath)) {
-            res.statusCode = 404;
-            res.end();
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json");
+            res.end("null");
             return;
           }
           try {
@@ -133,6 +134,42 @@ export function beastCanvasMetaPlugin(options: BeastMetaPluginOptions = {}) {
 
         next();
       });
+    },
+
+    transform(code: string, id: string) {
+      if (id.includes("node_modules") || !/\.[tj]sx?$/.test(id)) return null;
+      if (!code.includes("createStudio(")) return null;
+
+      // Map default-imported identifiers to their module specifiers
+      const importMap = new Map<string, string>();
+      const importRe = /import\s+([A-Za-z_$][\w$]*)\s+from\s+["']([^"']+)["']/g;
+      let im: RegExpExecArray | null;
+      while ((im = importRe.exec(code)) !== null) {
+        importMap.set(im[1], im[2]);
+      }
+
+      // Extract scene identifiers inside `scenes: [ ... ]`
+      const scenesMatch = /scenes\s*:\s*\[([^\]]*)\]/.exec(code);
+      if (!scenesMatch) return null;
+      const specs = scenesMatch[1]
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s && !s.startsWith("//"))
+        .map((ident) => importMap.get(ident))
+        .filter((s): s is string => Boolean(s));
+      if (specs.length === 0) return null;
+
+      // Reuse existing `const studio = createStudio(` handle, or bind one automatically
+      const assigned = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*createStudio\s*\(/.exec(code);
+      let handleName = assigned?.[1];
+      let nextCode = code;
+      if (!handleName) {
+        handleName = "__bcStudio";
+        nextCode = code.replace(/createStudio\s*\(/, "const __bcStudio = createStudio(");
+      }
+
+      const hmrSnippet = `\nif (import.meta.hot) {\n  import.meta.hot.accept(${JSON.stringify(specs)}, (__bcMods) => {\n    for (let __i = 0; __i < __bcMods.length; __i++) {\n      const __m = __bcMods[__i];\n      if (__m && __m.default && typeof ${handleName}.replaceScene === "function") {\n        ${handleName}.replaceScene(__i, __m.default);\n      }\n    }\n  });\n}\n`;
+      return { code: nextCode + hmrSnippet, map: null };
     },
   };
 }

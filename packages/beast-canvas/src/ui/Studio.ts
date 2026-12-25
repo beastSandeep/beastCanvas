@@ -8,6 +8,8 @@ import {
 import { BBox, getShapeWorldMatrix } from "../core/BBox";
 import { SolidColorInput } from "../core/Color";
 import { GLContext, GLContextOptions } from "../core/GLContext";
+import { isWebGPUSupported, WebGPUContext } from "../core/WebGPUContext";
+import { ParticleSystem } from "../particles/ParticleSystem";
 import { Camera } from "../renderer/Camera";
 import { Renderer } from "../renderer/Renderer";
 import { createSceneView, SceneDefinition } from "../scene/makeScene";
@@ -16,12 +18,12 @@ import { BezierCurve } from "../shapes/2D/BezierCurve";
 import { Circle } from "../shapes/2D/Circle";
 import { Line } from "../shapes/2D/Line";
 import { Rect } from "../shapes/2D/Rect";
+import { SvgPath } from "../shapes/2D/SvgPath";
 import { Triangle } from "../shapes/2D/Triangle";
 import { Txt } from "../shapes/2D/Txt";
 import { clearVideoCache, Video } from "../shapes/2D/Video";
 import { Cube } from "../shapes/3D/Cube";
-import { Cylinder } from "../shapes/3D/Cylinder";
-import { Cone } from "../shapes/3D/Cone";
+import { Cone, Cylinder } from "../shapes/3D/Cylinder";
 import { parseGLB } from "../shapes/3D/GLTFModel";
 import { Mesh3D } from "../shapes/3D/Mesh3D";
 import { Sphere } from "../shapes/3D/Sphere";
@@ -34,8 +36,6 @@ import { Shape } from "../shapes/Shape";
 import { ProjectionMode } from "../types";
 import {
   createDefaultMeta,
-  downloadMetaFile,
-  importMetaFile,
   loadMetaFromDisk,
   loadMetaFromStorage,
   saveMetaToStorage,
@@ -44,6 +44,7 @@ import {
 } from "./meta";
 import { BEAST_LOGO_DATA_URL } from "./logo";
 import { AudioTrack } from "./AudioTrack";
+import { openPathBuilderModal } from "./PathBuilder";
 import { InteractionCanvas, InteractionHandle } from "./InteractionCanvas";
 import {
   exportFramesSequence,
@@ -122,6 +123,8 @@ export interface StudioHandle {
   pause(): void;
   restart(): void;
   seek(timeSeconds: number): void;
+  /** Hot-reloads a single scene in-place without recreating Studio or GPU contexts. */
+  replaceScene(nameOrIndex: number | string, definition: SceneDefinition): void;
   destroy(): void;
 }
 
@@ -484,6 +487,23 @@ function injectStyles(): void {
     }
     .mc-input[type="number"]:focus {
       cursor: text;
+    }
+    .mc-studio input[type="number"]::-webkit-inner-spin-button,
+    .mc-studio input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .mc-studio input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+    .mc-timeline-collapsed .mc-tracks-shell {
+      display: none !important;
+    }
+    .mc-timeline-collapsed.mc-timeline {
+      height: auto !important;
+      min-height: 0 !important;
+      flex: 0 0 auto !important;
     }
     .mc-axis-wrap .mc-input {
       padding-left: 15px;
@@ -1454,6 +1474,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   let drawerOpen = true;
   let rafId: number | null = null;
   let lastFrameMs = 0;
+  let measuredFps = 0;
   let accumulator = 0;
   let bgColorHex = savedMeta?.shared?.background ?? defaultMeta.shared.background;
   let previewScale = savedMeta?.preview?.scale ?? defaultMeta.preview.scale;
@@ -2714,7 +2735,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
     // Collect all visible leaf shapes recursively (so Group children are clickable!)
     const leaves: Shape[] = [];
     const walk = (node: Shape) => {
-      if (!node.visible || node.opacity <= 0.001) return;
+      if (!node.visible || node.opacity() <= 0.001) return;
       if (!(node instanceof Group) && !(node instanceof GridFloor)) {
         leaves.push(node);
       }
@@ -2902,6 +2923,32 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   canvasWrap.append(canvasEl, hudOverlay, interactionCanvas.canvas);
   interactionCanvas.resize(initWidth, initHeight);
+
+  // Optional transparent WebGPU compute overlay canvas layered above WebGL2 & below interactionCanvas
+  let studioGpuCanvas: HTMLCanvasElement | null = null;
+  let studioGpuCtx: WebGPUContext | null = null;
+  let studioGpuHadContent = false;
+  if (isWebGPUSupported()) {
+    studioGpuCanvas = document.createElement("canvas");
+    studioGpuCanvas.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
+    studioGpuCanvas.width = canvasEl.width;
+    studioGpuCanvas.height = canvasEl.height;
+    canvasWrap.insertBefore(studioGpuCanvas, hudOverlay);
+    void WebGPUContext.create(studioGpuCanvas, {
+      dpr: options.dpr ?? (window.devicePixelRatio || 1),
+      alphaMode: "premultiplied",
+    })
+      .then((gpu) => {
+        studioGpuCtx = gpu;
+        gpu.resize(initWidth, initHeight);
+        renderCurrent();
+      })
+      .catch(() => {
+        studioGpuCanvas?.remove();
+        studioGpuCanvas = null;
+      });
+  }
   canvasArea.appendChild(canvasWrap);
   stage.append(stageBar, canvasArea);
 
@@ -2962,7 +3009,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   speedSelect.className = "mc-select";
   speedSelect.style.width = "62px";
   speedSelect.title = "Playback speed";
-  for (const s of [0.25, 0.5, 1, 1.5, 2]) {
+  for (const s of [0.25, 0.5, 1, 2]) {
     const opt = document.createElement("option");
     opt.value = String(s);
     opt.textContent = `${s}x`;
@@ -2981,10 +3028,6 @@ export function createStudio(options: StudioOptions): StudioHandle {
     fpsSelect.appendChild(opt);
   }
 
-  const exportBtn = document.createElement("button");
-  exportBtn.className = "mc-btn";
-  exportBtn.innerHTML = `${ICONS.export}<span>PNG</span>`;
-
   const makePlaylineBtn = (label: string, title: string, onClick: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -2994,20 +3037,21 @@ export function createStudio(options: StudioOptions): StudioHandle {
     b.onclick = onClick;
     return b;
   };
-  const homeFrameBtn = makePlaylineBtn("|◀ Home", "Jump to first frame (frame 0)", () => {
-    playing = false;
-    audioTrack?.stop();
-    seek(0);
-  });
-  const endFrameBtn = makePlaylineBtn("End ▶|", "Jump to last frame", () => {
-    playing = false;
-    audioTrack?.stop();
-    seek(totalDuration);
-  });
-  const fitZoomBtn = makePlaylineBtn("Fit", "Reset timeline zoom to 1.0x", () => {
+  const fitZoomBtn = makePlaylineBtn("Fit", "Reset viewport & timeline zoom (100%)", () => {
+    viewZoom = 1;
+    viewPanX = 0;
+    viewPanY = 0;
+    applyViewTransform();
     applyTimelineScale(1);
   });
-  tRight.append(homeFrameBtn, endFrameBtn, fitZoomBtn, speedSelect, fpsSelect, exportBtn);
+  viewZoomBadge.style.cursor = "pointer";
+  viewZoomBadge.onclick = () => {
+    viewZoom = 1;
+    viewPanX = 0;
+    viewPanY = 0;
+    applyViewTransform();
+  };
+  tRight.append(fitZoomBtn, speedSelect, fpsSelect);
   transport.append(tLeft, tCenter, tRight);
 
   // Multi-track scrollable & zoomable lanes (Motion Canvas style)
@@ -3500,7 +3544,21 @@ export function createStudio(options: StudioOptions): StudioHandle {
     e.preventDefault();
     vSplit.classList.add("mc-dragging");
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(180, Math.min(520, ev.clientX - 44));
+      const raw = ev.clientX - 44;
+      if (raw < 90) {
+        drawerOpen = false;
+        root.classList.add("mc-drawer-closed");
+        for (const k of Object.keys(railButtons) as SidebarTab[]) {
+          railButtons[k].classList.remove("mc-active");
+        }
+        return;
+      }
+      if (!drawerOpen) {
+        drawerOpen = true;
+        root.classList.remove("mc-drawer-closed");
+        railButtons[activeTab]?.classList.add("mc-active");
+      }
+      const next = Math.max(180, Math.min(520, raw));
       root.style.setProperty("--mc-drawer-w", `${next}px`);
     };
     const onUp = () => {
@@ -3516,7 +3574,13 @@ export function createStudio(options: StudioOptions): StudioHandle {
     e.preventDefault();
     hSplit.classList.add("mc-dragging");
     const onMove = (ev: PointerEvent) => {
-      timelineHeight = Math.max(110, Math.min(480, window.innerHeight - ev.clientY - 24));
+      const raw = window.innerHeight - ev.clientY - 24;
+      if (raw < 60) {
+        timeline.classList.add("mc-timeline-collapsed");
+        return;
+      }
+      timeline.classList.remove("mc-timeline-collapsed");
+      timelineHeight = Math.max(110, Math.min(480, raw));
       root.style.setProperty("--mc-timeline-h", `${timelineHeight}px`);
     };
     const onUp = () => {
@@ -3591,10 +3655,74 @@ export function createStudio(options: StudioOptions): StudioHandle {
     return 0;
   }
 
+  let lastHierarchySig = "";
+  const computeHierarchySig = (nodes: Shape[]): string => {
+    let sig = "";
+    const walk = (list: Shape[]) => {
+      for (const n of list) {
+        sig += `${n.name}:${n.children.length}|`;
+        if (n.children.length > 0) walk(n.children);
+      }
+    };
+    walk(nodes);
+    return sig;
+  };
+
   function renderCurrent(): void {
+    // Initialize WebGPU compute particles BEFORE renderer.render() so reactive labels
+    // see "webgpu" immediately and WebGL2 skips double-drawing even on frame 0 / export
+    const gpuParticles: ParticleSystem[] = [];
+    if (studioGpuCtx && studioGpuCanvas) {
+      if (studioGpuCanvas.width !== canvasEl.width || studioGpuCanvas.height !== canvasEl.height) {
+        studioGpuCanvas.width = canvasEl.width;
+        studioGpuCanvas.height = canvasEl.height;
+        studioGpuCtx.resize(ctx.width, ctx.height);
+      }
+      const collectParticles = (nodes: Shape[]) => {
+        for (const n of nodes) {
+          if (n instanceof ParticleSystem && n.visible) gpuParticles.push(n);
+          if (n.children.length > 0) collectParticles(n.children);
+        }
+      };
+      collectParticles(scene.shapes);
+      for (const ps of gpuParticles) {
+        if (!ps.hasWebGPU()) ps.initWebGPU(studioGpuCtx);
+      }
+    }
+
     // Skip heavy multi-tap bloom/blur during live playback; render full quality when paused or exporting
     const highQuality = !playing || isRenderingVideo;
     renderer.render(scene, camera, currentTime, highQuality);
+
+    // Execute live WebGPU compute particles onto the transparent overlay canvas when available
+    if (studioGpuCtx && studioGpuCanvas) {
+      if (gpuParticles.length > 0) {
+        studioGpuCanvas.style.display = "block";
+        const vp = camera.getViewProjection(ctx.width, ctx.height);
+        for (const ps of gpuParticles) {
+          ps.renderWebGPU(vp, ps.opacity(), 0);
+        }
+        studioGpuHadContent = true;
+      } else {
+        studioGpuCanvas.style.display = "none";
+        if (studioGpuHadContent) {
+          const enc = studioGpuCtx.device.createCommandEncoder();
+          const pass = enc.beginRenderPass({
+            colorAttachments: [
+              {
+                view: studioGpuCtx.context.getCurrentTexture().createView(),
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+                loadOp: "clear",
+                storeOp: "store",
+              },
+            ],
+          });
+          pass.end();
+          studioGpuCtx.device.queue.submit([enc.finish()]);
+          studioGpuHadContent = false;
+        }
+      }
+    }
     syncBezierHandles();
     const stats = renderer.debug.getStats();
     const err = stats.errors > 0 ? ` · ${stats.errors} err` : "";
@@ -3608,12 +3736,36 @@ export function createStudio(options: StudioOptions): StudioHandle {
     } else {
       stageTransBadge.style.display = "none";
     }
-    footerStats.textContent = `${fps} fps · ${summary}`;
+    const mins = Math.floor(currentTime / 60);
+    const secs = (currentTime % 60).toFixed(2).padStart(5, "0");
+    const timeStr = `${String(mins).padStart(2, "0")}:${secs}`;
+    const displayFps = playing && measuredFps > 0 ? measuredFps.toFixed(1) : String(fps);
+    footerStats.textContent = `${timeStr} · ${displayFps} fps · ${summary}`;
     if (hudVisible) {
       updateMouseBadge();
     }
     if ((activeTab === "debug" || activeTab === "camera") && drawerOpen) {
       for (const fn of valueUpdaters) fn();
+    } else if (activeTab === "hierarchy" && drawerOpen) {
+      const sig = computeHierarchySig(scene.shapes);
+      if (sig !== lastHierarchySig) {
+        lastHierarchySig = sig;
+        if (selectedShape) {
+          let stillPresent = false;
+          const findNode = (list: Shape[]) => {
+            for (const n of list) {
+              if (n === selectedShape) {
+                stillPresent = true;
+                return;
+              }
+              if (n.children.length > 0) findNode(n.children);
+            }
+          };
+          findNode(scene.shapes);
+          if (!stillPresent) selectedShape = null;
+        }
+        renderDrawer();
+      }
     }
   }
 
@@ -4094,7 +4246,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       pScaleLbl.textContent = "Resolution";
       const pScaleSel = document.createElement("select");
       pScaleSel.className = "mc-select";
-      for (const sc of [0.25, 0.5, 0.75, 1, 1.5, 2]) {
+      for (const sc of [0.25, 0.5, 1, 2]) {
         const opt = document.createElement("option");
         opt.value = String(sc);
         opt.textContent = `${sc}x (${Math.round(ctx.width * sc)}×${Math.round(ctx.height * sc)})`;
@@ -4200,7 +4352,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
       const rMultSel = document.createElement("select");
       rMultSel.className = "mc-select";
       rMultSel.title = "Export resolution multiplier (persisted in .meta)";
-      const rMultValues = [0.5, 1, 1.5, 2, 3, 4];
+      const rMultValues = [0.25, 0.5, 1, 2];
       const refreshRenderScaleOptions = () => {
         rMultSel.innerHTML = "";
         for (const sc of rMultValues) {
@@ -4299,6 +4451,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
       statusEl.className = "mc-muted";
       statusEl.textContent = renderStatusText;
 
+      let activeExportComposite: HTMLCanvasElement | null = null;
+      let activeExportCompositeCtx: CanvasRenderingContext2D | null = null;
+
       const renderFrameForExport = async (t: number) => {
         seek(t, true);
         // Wait for any embedded Video shapes to finish decoding their target frame
@@ -4314,6 +4469,22 @@ export function createStudio(options: StudioOptions): StudioHandle {
         }
         // Ensure GPU finishes rasterizing before WebCodecs / toBlob reads pixels
         ctx.gl.finish();
+
+        // Composite WebGL2 base + live WebGPU compute overlay for export capture
+        if (activeExportComposite && activeExportCompositeCtx) {
+          const w = canvasEl.width;
+          const h = canvasEl.height;
+          if (activeExportComposite.width !== w || activeExportComposite.height !== h) {
+            activeExportComposite.width = w;
+            activeExportComposite.height = h;
+          }
+          activeExportCompositeCtx.globalCompositeOperation = "source-over";
+          activeExportCompositeCtx.clearRect(0, 0, w, h);
+          activeExportCompositeCtx.drawImage(canvasEl, 0, 0, w, h);
+          if (studioGpuCanvas && studioGpuHadContent) {
+            activeExportCompositeCtx.drawImage(studioGpuCanvas, 0, 0, w, h);
+          }
+        }
       };
 
       const runExport = async (mode: "video" | "frames") => {
@@ -4357,10 +4528,21 @@ export function createStudio(options: StudioOptions): StudioHandle {
           camera.fitViewportHeight(ctx.height);
         }
 
+        // Start export cleanly at frame 0 before engaging O(N) forward stepping
+        seek(rStartSec, false);
+
+        if (studioGpuCtx && studioGpuCanvas) {
+          activeExportComposite = document.createElement("canvas");
+          activeExportComposite.width = canvasEl.width;
+          activeExportComposite.height = canvasEl.height;
+          activeExportCompositeCtx = activeExportComposite.getContext("2d");
+        }
+        const exportCanvas = activeExportComposite ?? canvasEl;
+
         try {
           if (mode === "frames" && exportDirHandle) {
             const count = await exportFramesSequence({
-              canvas: canvasEl,
+              canvas: exportCanvas,
               fps: renderFps,
               startTime: rStartSec,
               endTime: rEndSec,
@@ -4373,6 +4555,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
                 renderStatusText = `Frame ${frame} / ${total} (${renderProgressPct.toFixed(0)}%)`;
                 progressFill.style.width = `${renderProgressPct}%`;
                 statusEl.textContent = renderStatusText;
+                updateTimelineUI();
               },
             });
             renderStatusText = `Saved ${count} PNG frames to "${exportDirHandle.name}".`;
@@ -4391,7 +4574,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
               .filter((x): x is NonNullable<typeof x> => x !== null);
 
             await exportVideoWebCodecs({
-              canvas: canvasEl,
+              canvas: exportCanvas,
               fps: renderFps,
               startTime: rStartSec,
               endTime: rEndSec,
@@ -4407,6 +4590,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
                 renderStatusText = `Encoding ${frame} / ${total} (${renderProgressPct.toFixed(0)}%)`;
                 progressFill.style.width = `${renderProgressPct}%`;
                 statusEl.textContent = renderStatusText;
+                updateTimelineUI();
               },
             });
             renderStatusText = exportDirHandle
@@ -4420,6 +4604,12 @@ export function createStudio(options: StudioOptions): StudioHandle {
             ctx.resize(prevW, prevH, previewScale);
             camera.fitViewportHeight(ctx.height);
             renderCurrent();
+          }
+          if (activeExportComposite) {
+            activeExportComposite.width = 0;
+            activeExportComposite.height = 0;
+            activeExportComposite = null;
+            activeExportCompositeCtx = null;
           }
           isRenderingVideo = false;
           renderAbort = null;
@@ -4469,90 +4659,6 @@ export function createStudio(options: StudioOptions): StudioHandle {
         pngBtn,
       );
 
-      // 4. Meta state section (Motion Canvas `.meta` files)
-      const metaSec = makeExpand("Meta State (.meta)", true);
-      const metaNote = document.createElement("div");
-      metaNote.className = "mc-muted";
-      metaNote.textContent = "Auto-saved locally. Export/import .meta JSON beside your scenes.";
-      const metaRow = document.createElement("div");
-      metaRow.className = "mc-dual-actions";
-      const saveMetaBtn = document.createElement("button");
-      saveMetaBtn.className = "mc-btn";
-      saveMetaBtn.style.justifyContent = "center";
-      saveMetaBtn.textContent = "Save .meta";
-      saveMetaBtn.onclick = () => {
-        persistMeta();
-        downloadMetaFile(title, buildMetaSnapshot());
-      };
-      const loadMetaBtn = document.createElement("button");
-      loadMetaBtn.className = "mc-btn";
-      loadMetaBtn.style.justifyContent = "center";
-      loadMetaBtn.textContent = "Load .meta";
-      loadMetaBtn.onclick = async () => {
-        try {
-          const loaded = await importMetaFile();
-          if (loaded.shared?.background) {
-            bgColorHex = loaded.shared.background;
-            canvasArea.style.backgroundColor = bgColorHex;
-          }
-          if (loaded.shared?.size) {
-            ctx.resize(loaded.shared.size[0], loaded.shared.size[1], previewScale);
-            resBadge.textContent = `${ctx.width} × ${ctx.height}`;
-          }
-          if (loaded.shared?.range) {
-            rangeStart = loaded.shared.range[0];
-            rangeEnd = loaded.shared.range[1];
-            updateRangeBand();
-          }
-          if (loaded.preview) {
-            fps = loaded.preview.fps ?? fps;
-            previewScale = loaded.preview.scale ?? previewScale;
-            fpsSelect.value = String(fps);
-          }
-          if (loaded.rendering) {
-            renderFps = loaded.rendering.fps ?? renderFps;
-            renderScale = loaded.rendering.scale ?? renderScale;
-            exportCodec = loaded.rendering.codec ?? exportCodec;
-            exportBitrateMbps = loaded.rendering.bitrateMbps ?? exportBitrateMbps;
-          }
-          if (loaded.hud) {
-            hudVisible = loaded.hud.visible ?? hudVisible;
-            hudGrid = loaded.hud.grid ?? hudGrid;
-            hudSafe = loaded.hud.safeArea ?? hudSafe;
-            hudNulls = loaded.hud.nulls ?? hudNulls;
-            hudObjects = loaded.hud.objects ?? hudObjects;
-            hudAxes = loaded.hud.axes ?? hudAxes;
-            syncHudOverlay();
-          }
-          if (loaded.webgl) {
-            msaaSamples = loaded.webgl.msaaSamples ?? msaaSamples;
-            depthTest = loaded.webgl.depthTest ?? depthTest;
-            alphaBlend = loaded.webgl.alphaBlend ?? alphaBlend;
-            cullFace = loaded.webgl.cullFace ?? cullFace;
-            renderer.msaaSamples = msaaSamples;
-            renderer.depthTest = depthTest;
-            renderer.alphaBlend = alphaBlend;
-            renderer.cullFace = cullFace;
-          }
-          if (loaded.scenes) {
-            for (const sc of scenes) {
-              const evs = loaded.scenes[sc.name]?.timeEvents;
-              if (evs) {
-                for (const [k, v] of Object.entries(evs)) sc.tracker.setOffset(k, v);
-              }
-            }
-          }
-          recomputeTimeline();
-          renderRulerTicks();
-    drawAudioWaveform();
-          refreshSceneClipsAndEvents();
-          persistMeta();
-          renderDrawer();
-          seek(Math.min(currentTime, totalDuration));
-        } catch {
-          // Cancelled or invalid file
-        }
-      };
       // 4. WebGL2 / FBO Anti-Aliasing & Pipeline State
       const webglSec = makeExpand("WebGL2 / FBO", true);
       const msaaRow = document.createElement("div");
@@ -4722,10 +4828,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         resetFxBtn,
       );
 
-      metaRow.append(saveMetaBtn, loadMetaBtn);
-      metaSec.body.append(metaNote, metaRow);
-
-      drawerBody.append(shared.det, preview.det, webglSec.det, effectsSec.det, rendering.det, metaSec.det);
+      drawerBody.append(shared.det, preview.det, webglSec.det, effectsSec.det, rendering.det);
       return;
     }
 
@@ -4799,12 +4902,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
           name.appendChild(spacer);
         }
 
+        item.title = `${shape.name || shape.constructor.name} (${shape.constructor.name})`;
         const labelSpan = document.createElement("span");
-        labelSpan.style.cssText = "display:inline-flex;align-items:center;gap:5px;min-width:0;";
+        labelSpan.style.cssText = "display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;";
         const countTag = hasChildren
-          ? `<span style="font-size:9px;opacity:0.55;font-family:'JetBrains Mono',monospace;">(${shape.children.length})</span>`
+          ? `<span style="font-size:9px;opacity:0.55;font-family:'JetBrains Mono',monospace;flex-shrink:0;">(${shape.children.length})</span>`
           : "";
-        labelSpan.innerHTML = `${getShapeIcon(shape.constructor.name)}<span>${shape.name || shape.constructor.name}</span>${countTag}<span class="mc-tree-type">${shape.constructor.name}</span>`;
+        const displayName = shape.name || shape.constructor.name;
+        labelSpan.innerHTML = `${getShapeIcon(shape.constructor.name)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${displayName}</span>${countTag}`;
         name.appendChild(labelSpan);
 
         const actions = document.createElement("div");
@@ -4874,7 +4979,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         if (s.rotation.x() !== 0) props.push(`  rotationX: ${Math.round(s.rotation.x())}`);
         if (s.rotation.y() !== 0) props.push(`  rotationY: ${Math.round(s.rotation.y())}`);
         if (s.rotation.z() !== 0) props.push(`  rotationZ: ${Math.round(s.rotation.z())}`);
-        if (s.opacity !== 1) props.push(`  opacity: ${Number(s.opacity.toFixed(2))}`);
+        if (s.opacity() !== 1) props.push(`  opacity: ${Number(s.opacity().toFixed(2))}`);
         const rec = s as unknown as Record<string, unknown>;
         for (const key of ["width", "height", "depth", "radius", "tube", "lineWidth"]) {
           if (typeof rec[key] === "number") props.push(`  ${key}: ${rec[key]}`);
@@ -4892,6 +4997,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
           props.push(`  p1: [${s.p1[0]}, ${s.p1[1]}]`);
           props.push(`  p2: [${s.p2[0]}, ${s.p2[1]}]`);
           props.push(`  p3: [${s.p3[0]}, ${s.p3[1]}]`);
+        }
+        if (s instanceof SvgPath) {
+          props.push(`  d: "${s.d}"`);
+          props.push(`  viewBox: [${s.viewBox.join(", ")}]`);
         }
         if (typeof rec.fill === "string") props.push(`  fill: "${rec.fill}"`);
         if (typeof rec.stroke === "string") props.push(`  stroke: "${rec.stroke}"`);
@@ -5004,6 +5113,40 @@ export function createStudio(options: StudioOptions): StudioHandle {
         grid.appendChild(btn);
       }
       drawerBody.appendChild(grid);
+
+      // Adobe Pen Tool–inspired interactive Path Builder
+      const penBuilderBtn = document.createElement("button");
+      penBuilderBtn.className = "mc-btn mc-btn-render";
+      penBuilderBtn.style.width = "100%";
+      penBuilderBtn.style.justifyContent = "center";
+      penBuilderBtn.style.marginTop = "6px";
+      penBuilderBtn.title = "Open the interactive Pen Tool Path Builder to draw complex Bezier paths";
+      penBuilderBtn.textContent = "Pen Path Builder (Draw Custom Path)";
+      penBuilderBtn.onclick = () => {
+        setEditMode(true);
+        openPathBuilderModal({
+          onAddToScene: (res) => {
+            const name = `path_${spawnCounter++}`;
+            const created = new SvgPath({
+              name,
+              d: res.d,
+              viewBox: res.viewBox,
+              width: res.width,
+              height: res.height,
+              fill: res.fill,
+              stroke: res.stroke,
+              lineWidth: res.lineWidth,
+            });
+            scene.add(created);
+            selectedShape = created;
+            console.log(`[studio] Added SvgPath "${name}" from Pen Path Builder`);
+            renderCurrent();
+            syncBezierHandles();
+            renderDrawer();
+          },
+        });
+      };
+      drawerBody.appendChild(penBuilderBtn);
 
       // Load external 3D model (.obj / .stl / .glb / .gltf) straight from disk
       const modelBtn = document.createElement("button");
@@ -5305,25 +5448,39 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
     if (activeTab === "camera") {
       drawerTitle.textContent = "Camera";
-      drawerSub.textContent = camera.projection;
+      drawerSub.textContent = camera.projection === "perspective" ? `${camera.fov.toFixed(0)}° FOV` : `${camera.zoom.toFixed(2)}× Ortho`;
 
-      const makeNumRow = (
-        label: string,
+      const makeSection = (title: string) => {
+        const card = document.createElement("div");
+        card.style.cssText =
+          "padding:10px;border-radius:10px;border:1px solid rgba(148,163,184,0.14);background:rgba(15,23,42,0.52);margin-bottom:10px;";
+        const h = document.createElement("div");
+        h.textContent = title;
+        h.style.cssText =
+          "font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;margin-bottom:8px;";
+        card.appendChild(h);
+        return card;
+      };
+
+      const makeAxisCell = (
+        axis: "X" | "Y" | "Z",
+        accent: string,
         get: () => number,
         set: (v: number) => void,
         step = 1,
         decimals = 1,
       ) => {
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;";
-        const lbl = document.createElement("span");
-        lbl.textContent = label;
-        lbl.style.cssText = "font-size:11px;color:var(--mc-text-muted);font-family:'JetBrains Mono',monospace;";
+        const wrap = document.createElement("div");
+        wrap.style.cssText =
+          "display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:7px;background:rgba(2,6,23,0.65);border:1px solid rgba(148,163,184,0.12);min-width:0;";
+        const badge = document.createElement("span");
+        badge.textContent = axis;
+        badge.style.cssText = `font-size:10px;font-weight:800;font-family:'JetBrains Mono',monospace;color:${accent};flex-shrink:0;`;
         const inp = document.createElement("input");
         inp.type = "number";
         inp.step = String(step);
-        inp.className = "mc-input";
-        inp.style.cssText = "width:110px;text-align:right;font-family:'JetBrains Mono',monospace;font-size:11px;";
+        inp.style.cssText =
+          "width:100%;min-width:0;background:transparent;border:0;outline:0;color:#f1f5f9;text-align:right;font-family:'JetBrains Mono',monospace;font-size:11px;padding:0;";
         inp.value = get().toFixed(decimals);
         inp.oninput = () => {
           const val = Number(inp.value);
@@ -5335,109 +5492,193 @@ export function createStudio(options: StudioOptions): StudioHandle {
           }
         };
         valueUpdaters.push(() => {
-          if (document.activeElement !== inp) {
-            inp.value = get().toFixed(decimals);
-          }
+          if (document.activeElement !== inp) inp.value = get().toFixed(decimals);
         });
-        row.append(lbl, inp);
-        return row;
+        wrap.append(badge, inp);
+        return wrap;
       };
 
-      const makeCard = (title: string) => {
-        const card = document.createElement("div");
-        card.className = "mc-section";
-        const h = document.createElement("div");
-        h.className = "mc-section-title";
-        h.textContent = title;
-        card.appendChild(h);
-        return card;
+      const makeVecGrid = (
+        getX: () => number, setX: (v: number) => void,
+        getY: () => number, setY: (v: number) => void,
+        getZ: () => number, setZ: (v: number) => void,
+        step = 5,
+      ) => {
+        const g = document.createElement("div");
+        g.style.cssText = "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;";
+        g.append(
+          makeAxisCell("X", "#f87171", getX, setX, step, 0),
+          makeAxisCell("Y", "#4ade80", getY, setY, step, 0),
+          makeAxisCell("Z", "#38bdf8", getZ, setZ, step, 0),
+        );
+        return g;
       };
 
-      // Projection selector
-      const projCard = makeCard("Projection");
-      const projSel = document.createElement("select");
-      projSel.className = "mc-select";
+      // 1. Segmented Projection Switcher
+      const projCard = makeSection("Projection");
+      const seg = document.createElement("div");
+      seg.style.cssText =
+        "display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:8px;background:rgba(2,6,23,0.7);border:1px solid rgba(148,163,184,0.12);";
+      const segBtns: Record<"perspective" | "orthographic", HTMLButtonElement> = {} as Record<
+        "perspective" | "orthographic",
+        HTMLButtonElement
+      >;
+      const syncSeg = () => {
+        for (const mode of ["perspective", "orthographic"] as const) {
+          const active = camera.projection === mode;
+          segBtns[mode].style.cssText = active
+            ? "padding:6px 8px;border-radius:6px;border:0;background:rgba(56,189,248,0.2);color:#38bdf8;font-size:11px;font-weight:700;cursor:pointer;"
+            : "padding:6px 8px;border-radius:6px;border:0;background:transparent;color:#94a3b8;font-size:11px;font-weight:600;cursor:pointer;";
+        }
+        drawerSub.textContent = camera.projection === "perspective" ? `${camera.fov.toFixed(0)}° FOV` : `${camera.zoom.toFixed(2)}× Ortho`;
+      };
       for (const mode of ["perspective", "orthographic"] as const) {
-        const opt = document.createElement("option");
-        opt.value = mode;
-        opt.textContent = mode;
-        if (camera.projection === mode) opt.selected = true;
-        projSel.appendChild(opt);
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = mode === "perspective" ? "Perspective" : "Ortho";
+        b.onclick = () => {
+          camera.projection = mode;
+          syncSeg();
+          renderCurrent();
+          syncBezierHandles();
+        };
+        segBtns[mode] = b;
+        seg.appendChild(b);
       }
-      projSel.onchange = () => {
-        camera.projection = projSel.value as "perspective" | "orthographic";
-        drawerSub.textContent = camera.projection;
+      syncSeg();
+      projCard.appendChild(seg);
+
+      // 2. Transform (Position & Rotation X/Y/Z grids)
+      const xformCard = makeSection("Transform");
+      const posLbl = document.createElement("div");
+      posLbl.textContent = "Position";
+      posLbl.style.cssText = "font-size:10.5px;color:#cbd5e1;margin-bottom:4px;font-weight:600;";
+      const rotLbl = document.createElement("div");
+      rotLbl.textContent = "Rotation (°)";
+      rotLbl.style.cssText = "font-size:10.5px;color:#cbd5e1;margin:9px 0 4px;font-weight:600;";
+      xformCard.append(
+        posLbl,
+        makeVecGrid(
+          () => camera.position.x(), (v) => camera.position.x(v),
+          () => camera.position.y(), (v) => camera.position.y(v),
+          () => camera.position.z(), (v) => camera.position.z(v),
+          10,
+        ),
+        rotLbl,
+        makeVecGrid(
+          () => camera.rotation.x(), (v) => camera.rotation.x(v),
+          () => camera.rotation.y(), (v) => camera.rotation.y(v),
+          () => camera.rotation.z(), (v) => camera.rotation.z(v),
+          1,
+        ),
+      );
+
+      // 3. Lens (FOV slider + compact 3-column Zoom/Near/Far)
+      const lensCard = makeSection("Lens & Clipping");
+      const fovRow = document.createElement("div");
+      fovRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;";
+      const fovLbl = document.createElement("span");
+      fovLbl.textContent = "Field of View";
+      fovLbl.style.cssText = "font-size:10.5px;color:#cbd5e1;font-weight:600;";
+      const fovVal = document.createElement("span");
+      fovVal.style.cssText = "font-size:11px;font-family:'JetBrains Mono',monospace;color:#38bdf8;font-weight:700;";
+      fovVal.textContent = `${camera.fov.toFixed(0)}°`;
+      fovRow.append(fovLbl, fovVal);
+
+      const fovSlider = document.createElement("input");
+      fovSlider.type = "range";
+      fovSlider.min = "15";
+      fovSlider.max = "120";
+      fovSlider.step = "1";
+      fovSlider.value = String(camera.fov);
+      fovSlider.style.cssText = "width:100%;accent-color:#38bdf8;margin-bottom:10px;cursor:pointer;";
+      fovSlider.oninput = () => {
+        snapshotCamIfNeeded();
+        camera.fov = Number(fovSlider.value);
+        fovVal.textContent = `${camera.fov.toFixed(0)}°`;
+        drawerSub.textContent = `${camera.fov.toFixed(0)}° FOV`;
         renderCurrent();
         syncBezierHandles();
       };
-      projCard.appendChild(projSel);
+      valueUpdaters.push(() => {
+        fovSlider.value = String(camera.fov);
+        fovVal.textContent = `${camera.fov.toFixed(0)}°`;
+      });
 
-      // Position card
-      const posCard = makeCard("Position");
-      posCard.append(
-        makeNumRow("X", () => camera.position.x(), (v) => camera.position.x(v), 5, 1),
-        makeNumRow("Y", () => camera.position.y(), (v) => camera.position.y(v), 5, 1),
-        makeNumRow("Z", () => camera.position.z(), (v) => camera.position.z(v), 10, 1),
+      const clipGrid = document.createElement("div");
+      clipGrid.style.cssText = "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;";
+      const makeMini = (lbl: string, get: () => number, set: (v: number) => void, step: number, dec: number) => {
+        const box = document.createElement("div");
+        box.style.cssText = "padding:4px 6px;border-radius:7px;background:rgba(2,6,23,0.65);border:1px solid rgba(148,163,184,0.12);";
+        const l = document.createElement("div");
+        l.textContent = lbl;
+        l.style.cssText = "font-size:9.5px;color:#64748b;margin-bottom:2px;font-weight:600;text-transform:uppercase;";
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = String(step);
+        inp.style.cssText = "width:100%;background:transparent;border:0;outline:0;color:#e2e8f0;font-family:'JetBrains Mono',monospace;font-size:11px;padding:0;";
+        inp.value = get().toFixed(dec);
+        inp.oninput = () => {
+          const val = Number(inp.value);
+          if (Number.isFinite(val)) { set(val); renderCurrent(); }
+        };
+        valueUpdaters.push(() => { if (document.activeElement !== inp) inp.value = get().toFixed(dec); });
+        box.append(l, inp);
+        return box;
+      };
+      clipGrid.append(
+        makeMini("Zoom", () => camera.zoom, (v) => { camera.zoom = Math.max(0.05, v); }, 0.05, 2),
+        makeMini("Near", () => camera.near, (v) => { camera.near = Math.max(0.01, v); }, 0.5, 1),
+        makeMini("Far", () => camera.far, (v) => { camera.far = Math.max(10, v); }, 100, 0),
       );
+      lensCard.append(fovRow, fovSlider, clipGrid);
 
-      // Rotation card
-      const rotCard = makeCard("Rotation (deg)");
-      rotCard.append(
-        makeNumRow("X", () => camera.rotation.x(), (v) => camera.rotation.x(v), 1, 1),
-        makeNumRow("Y", () => camera.rotation.y(), (v) => camera.rotation.y(v), 1, 1),
-        makeNumRow("Z", () => camera.rotation.z(), (v) => camera.rotation.z(v), 1, 1),
-      );
-
-      // Target card
-      const tgtCard = makeCard("LookAt Target");
-      const tgtReadout = document.createElement("div");
-      tgtReadout.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:11px;color:#7dd3fc;margin-bottom:6px;";
+      // 4. Compact LookAt Target Row
+      const tgtCard = makeSection("LookAt Target");
+      const tgtRow = document.createElement("div");
+      tgtRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+      const tgtReadout = document.createElement("span");
+      tgtReadout.style.cssText = "font-family:'JetBrains Mono',monospace;font-size:11px;color:#7dd3fc;";
       const syncTgt = () => {
         tgtReadout.textContent = camera.target
-          ? `(${camera.target.x().toFixed(1)}, ${camera.target.y().toFixed(1)}, ${camera.target.z().toFixed(1)})`
-          : "None (using rotation)";
+          ? `(${camera.target.x().toFixed(0)}, ${camera.target.y().toFixed(0)}, ${camera.target.z().toFixed(0)})`
+          : "Free rotation";
       };
       syncTgt();
       valueUpdaters.push(syncTgt);
       const clearTgtBtn = document.createElement("button");
       clearTgtBtn.className = "mc-btn";
-      clearTgtBtn.textContent = "Clear Target";
-      clearTgtBtn.onclick = () => {
-        camera.target = null;
-        syncTgt();
-        renderCurrent();
-      };
-      tgtCard.append(tgtReadout, clearTgtBtn);
+      clearTgtBtn.textContent = "Clear";
+      clearTgtBtn.style.cssText = "padding:3px 8px;font-size:10.5px;";
+      clearTgtBtn.onclick = () => { camera.target = null; syncTgt(); renderCurrent(); };
+      tgtRow.append(tgtReadout, clearTgtBtn);
+      tgtCard.appendChild(tgtRow);
 
-      // Lens card
-      const lensCard = makeCard("Lens");
-      lensCard.append(
-        makeNumRow("FOV", () => camera.fov, (v) => { camera.fov = Math.max(10, Math.min(140, v)); }, 1, 1),
-        makeNumRow("Zoom", () => camera.zoom, (v) => { camera.zoom = Math.max(0.05, v); }, 0.05, 2),
-        makeNumRow("Near", () => camera.near, (v) => { camera.near = Math.max(0.01, v); }, 0.5, 2),
-        makeNumRow("Far", () => camera.far, (v) => { camera.far = Math.max(10, v); }, 100, 0),
-      );
-
-      // Quick Actions
-      const actCard = makeCard("Actions");
+      // 5. Actions (2-col Reset/Fit + full-width Copy Code)
       const actRow = document.createElement("div");
-      actRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+      actRow.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;";
       const resetBtn = document.createElement("button");
       resetBtn.className = "mc-btn";
-      resetBtn.textContent = "Reset Camera";
+      resetBtn.style.justifyContent = "center";
+      resetBtn.textContent = "Reset View";
       resetBtn.onclick = () => resetOrbitCam();
       const fitBtn = document.createElement("button");
       fitBtn.className = "mc-btn";
-      fitBtn.textContent = "Fit Height";
+      fitBtn.style.justifyContent = "center";
+      fitBtn.textContent = "Fit 1:1";
       fitBtn.onclick = () => {
         snapshotCamIfNeeded();
         camera.fitViewportHeight(ctx.height);
         renderCurrent();
         syncBezierHandles();
       };
+      actRow.append(resetBtn, fitBtn);
+
       const copyBtn = document.createElement("button");
       copyBtn.className = "mc-btn";
-      copyBtn.textContent = "Copy Code";
+      copyBtn.style.cssText =
+        "width:100%;justify-content:center;padding:8px 10px;border-color:rgba(56,189,248,0.4);background:rgba(56,189,248,0.12);color:#38bdf8;font-weight:700;";
+      copyBtn.textContent = "Copy Camera Code";
       copyBtn.onclick = () => {
         const lines = [
           `scene.camera.position.set(${camera.position.x().toFixed(1)}, ${camera.position.y().toFixed(1)}, ${camera.position.z().toFixed(1)});`,
@@ -5448,12 +5689,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
         if (camera.fov !== 45) lines.push(`scene.camera.fov = ${camera.fov.toFixed(1)};`);
         void navigator.clipboard?.writeText(lines.join("\n"));
         copyBtn.textContent = "Copied!";
-        setTimeout(() => { copyBtn.textContent = "Copy Code"; }, 1200);
+        setTimeout(() => { copyBtn.textContent = "Copy Camera Code"; }, 1200);
       };
-      actRow.append(resetBtn, fitBtn, copyBtn);
-      actCard.appendChild(actRow);
 
-      drawerBody.append(projCard, posCard, rotCard, tgtCard, lensCard, actCard);
+      drawerBody.append(projCard, xformCard, lensCard, tgtCard, actRow, copyBtn);
       return;
     }
 
@@ -5735,8 +5974,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
       makeGroupTitle("Appearance"),
       makeNumberRow(
         "Opacity",
-        () => s.opacity,
-        (v) => (s.opacity = Math.max(0, Math.min(1, v))),
+        () => s.opacity(),
+        (v) => s.opacity(Math.max(0, Math.min(1, v))),
         0.05,
         0,
         1,
@@ -6323,12 +6562,23 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   function loadScene(idx: number, rebuildUI = false): void {
     const prevSelectedName = selectedShape?.name;
+    // Release outgoing WebGPU ParticleSystem GPU buffers before replacing the scene
+    const disposeParticles = (nodes: Shape[]) => {
+      for (const n of nodes) {
+        if (n instanceof ParticleSystem) n.dispose();
+        if (n.children.length > 0) disposeParticles(n.children);
+      }
+    };
+    disposeParticles(scene.shapes);
+
     activeSceneIdx = idx;
     const target = scenes[idx];
     target.tracker.reset();
     setActiveTimeEventTracker(target.tracker);
 
     scene = new Scene();
+    scene.width = ctx.width;
+    scene.height = ctx.height;
     camera = new Camera({ projection, fov });
     camera.fitViewportHeight(ctx.height);
     renderer.effects.reset();
@@ -6355,24 +6605,58 @@ export function createStudio(options: StudioOptions): StudioHandle {
   }
 
   function seek(timeSeconds: number, exporting = false): void {
+    const prevTime = currentTime;
+    const prevSceneIdx = activeSceneIdx;
     const clamped = Math.max(0, Math.min(totalDuration, timeSeconds));
     currentTime = clamped;
     const idx = findSceneIndex(clamped);
     const localTime = Math.max(0, clamped - scenes[idx].startTime);
-
-    loadScene(idx, false);
     const tracker = scenes[idx].tracker;
     setActiveTimeEventTracker(tracker);
     const dt = 1 / Math.max(1, exporting ? renderFps : fps);
-    const steps = Math.floor(localTime / dt);
-    for (let i = 0; i < steps; i++) {
-      activeThread?.step(dt);
-      tracker.advance(dt);
-    }
-    const remainder = localTime - steps * dt;
-    if (remainder > 1e-6) {
-      activeThread?.step(remainder);
-      tracker.advance(remainder);
+
+    // Fast O(N) forward stepping during sequential export (avoids O(N^2) replay from t=0
+    // and prevents recreating GPU pipelines/buffers on every exported frame)
+    const canStepForward =
+      exporting &&
+      idx === prevSceneIdx &&
+      activeThread !== null &&
+      clamped >= prevTime;
+
+    if (canStepForward) {
+      const delta = clamped - prevTime;
+      const exactSteps = delta / dt;
+      const nearest = Math.round(exactSteps);
+      if (nearest >= 1 && Math.abs(delta - nearest * dt) < 1e-4) {
+        // Exact frame boundary — zero sub-step floating-point jitter
+        for (let i = 0; i < nearest; i++) {
+          activeThread?.step(dt);
+          tracker.advance(dt);
+        }
+      } else {
+        const steps = Math.floor(exactSteps);
+        for (let i = 0; i < steps; i++) {
+          activeThread?.step(dt);
+          tracker.advance(dt);
+        }
+        const remainder = delta - steps * dt;
+        if (remainder > 1e-6) {
+          activeThread?.step(remainder);
+          tracker.advance(remainder);
+        }
+      }
+    } else {
+      loadScene(idx, false);
+      const steps = Math.floor(localTime / dt);
+      for (let i = 0; i < steps; i++) {
+        activeThread?.step(dt);
+        tracker.advance(dt);
+      }
+      const remainder = localTime - steps * dt;
+      if (remainder > 1e-6) {
+        activeThread?.step(remainder);
+        tracker.advance(remainder);
+      }
     }
 
     if (!exporting) {
@@ -6431,6 +6715,10 @@ export function createStudio(options: StudioOptions): StudioHandle {
     if (lastFrameMs === 0) lastFrameMs = nowMs;
     const rawDt = Math.min(0.1, (nowMs - lastFrameMs) / 1000);
     lastFrameMs = nowMs;
+    if (rawDt > 0.0005) {
+      const instFps = 1 / rawDt;
+      measuredFps = measuredFps === 0 ? instFps : measuredFps * 0.85 + instFps * 0.15;
+    }
 
     const stepDt = 1 / Math.max(1, fps);
     accumulator += rawDt * speed;
@@ -6446,13 +6734,29 @@ export function createStudio(options: StudioOptions): StudioHandle {
   // --- Controls Wiring ---
   const exportPNG = () => {
     renderCurrent();
-    const url = canvasEl.toDataURL("image/png");
+    let url: string;
+    if (studioGpuCanvas && studioGpuHadContent) {
+      const comp = document.createElement("canvas");
+      comp.width = canvasEl.width;
+      comp.height = canvasEl.height;
+      const c2d = comp.getContext("2d");
+      if (c2d) {
+        c2d.drawImage(canvasEl, 0, 0, comp.width, comp.height);
+        c2d.drawImage(studioGpuCanvas, 0, 0, comp.width, comp.height);
+        url = comp.toDataURL("image/png");
+      } else {
+        url = canvasEl.toDataURL("image/png");
+      }
+      comp.width = 0;
+      comp.height = 0;
+    } else {
+      url = canvasEl.toDataURL("image/png");
+    }
     const a = document.createElement("a");
     a.href = url;
     a.download = `${scenes[activeSceneIdx]?.name ?? "beast-canvas"}-${Math.round(currentTime * fps)}f.png`;
     a.click();
   };
-  exportBtn.onclick = exportPNG;
   railExportBtn.onclick = exportPNG;
 
   playBtn.onclick = () => {
@@ -6837,6 +7141,14 @@ export function createStudio(options: StudioOptions): StudioHandle {
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("beforeunload", onBeforeUnload);
+    studioGpuCtx?.dispose();
+    studioGpuCtx = null;
+    if (studioGpuCanvas) {
+      studioGpuCanvas.width = 0;
+      studioGpuCanvas.height = 0;
+      studioGpuCanvas.remove();
+      studioGpuCanvas = null;
+    }
     interactionCanvas.dispose();
     renderer.dispose();
     ctx.dispose();
@@ -6887,6 +7199,29 @@ export function createStudio(options: StudioOptions): StudioHandle {
       seek(0);
     },
     seek,
+    replaceScene(nameOrIndex: number | string, definition: SceneDefinition) {
+      if (destroyed) return;
+      const idx =
+        typeof nameOrIndex === "number"
+          ? nameOrIndex
+          : scenes.findIndex((s) => s.name === nameOrIndex);
+      if (idx < 0 || idx >= scenes.length) return;
+      scenes[idx].definition = definition;
+      recomputeTimeline();
+      renderRulerTicks();
+      drawAudioWaveform();
+      refreshSceneClipsAndEvents();
+      if (rangeEnd !== null && rangeEnd > totalDuration) rangeEnd = totalDuration;
+      if (rangeStart !== null && rangeStart > totalDuration) rangeStart = null;
+      const clampedTime = Math.min(currentTime, totalDuration);
+      if (idx === activeSceneIdx) {
+        loadScene(idx, true);
+        seek(clampedTime);
+      } else {
+        updateTimelineUI();
+        if (drawerOpen) renderDrawer();
+      }
+    },
     destroy: cleanup,
   };
 }

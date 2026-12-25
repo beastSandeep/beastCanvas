@@ -13,7 +13,7 @@
   },
   "preview": {
     "fps": 60,
-    "scale": 2
+    "scale": 1
   },
   "rendering": {
     "fps": 60,
@@ -22,7 +22,7 @@
     "bitrateMbps": 25
   },
   "hud": {
-    "visible": false,
+    "visible": true,
     "grid": false,
     "safeArea": false,
     "nulls": false,
@@ -30,30 +30,18 @@
     "axes": false
   },
   "webgl": {
-    "msaaSamples": 4,
-    "depthTest": true,
+    "msaaSamples": 2,
+    "depthTest": false,
     "alphaBlend": true,
     "cullFace": false
   },
   "timeline": {
     "zoom": 1,
-    "height": 152
+    "height": 136
   },
   "audio": {},
   "scenes": {
-    "webgpu-particles": {
-      "timeEvents": {}
-    },
-    "morph-metaballs-constraints": {
-      "timeEvents": {}
-    },
-    "mograph-universe": {
-      "timeEvents": {}
-    },
-    "3d-cube-waves": {
-      "timeEvents": {}
-    },
-    "procedural-mograph": {
+    "reference-recreation": {
       "timeEvents": {}
     }
   }

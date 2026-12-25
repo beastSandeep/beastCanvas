@@ -159,7 +159,7 @@ export class GridFloor extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const { program, vao } = getGridGPU(ctx);
     this.mvp.set(viewProj).multiply(model);

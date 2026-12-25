@@ -8,7 +8,8 @@ export type ForceFieldKind =
   | "drag"
   | "gravity"
   | "wind"
-  | "boxBounds";
+  | "boxBounds"
+  | "friction";
 
 export const FORCE_KIND_ID: Record<ForceFieldKind, number> = {
   attractor: 0,
@@ -19,6 +20,7 @@ export const FORCE_KIND_ID: Record<ForceFieldKind, number> = {
   gravity: 5,
   wind: 6,
   boxBounds: 7,
+  friction: 8,
 };
 
 export interface ParticleForceFieldOptions {

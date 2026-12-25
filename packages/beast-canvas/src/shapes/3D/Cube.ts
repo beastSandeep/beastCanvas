@@ -254,16 +254,16 @@ export class Cube extends Shape {
     this.shininess = options.shininess ?? 40;
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     if (worldOpacity < 1) return false;
-    return !Color.hasAlpha(this.fill);
+    return !Color.hasAlpha(this.fill());
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const { program, vao, wireVao, wireCount } = getCubeGPU(ctx);
     const mode = resolveViewMode(ctx, this.viewMode);
@@ -276,11 +276,11 @@ export class Cube extends Shape {
       uModel: model,
       uNormalMatrix: this.normalMatrix,
       uDimensions: [this.width, this.height, this.depth],
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uEdgeWidth: this.lineWidth,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, program) : Material.emptyUniforms()),
     });

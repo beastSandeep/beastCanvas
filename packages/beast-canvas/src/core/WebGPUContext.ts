@@ -205,9 +205,9 @@ export class WebGPUContext {
     }
 
     const gpu = (navigator as Navigator & { gpu: GPUNavigatorLike }).gpu;
-    const adapter = await gpu.requestAdapter({
-      powerPreference: options.powerPreference ?? "high-performance",
-    });
+    const adapter = await gpu.requestAdapter(
+      options.powerPreference ? { powerPreference: options.powerPreference } : undefined,
+    );
     if (!adapter) {
       throw new Error("Failed to acquire a WebGPU adapter");
     }

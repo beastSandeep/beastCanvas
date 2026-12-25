@@ -24,22 +24,33 @@ export class Transform {
   /**
    * Builds and returns the local-to-parent 4x4 matrix.
    * Order (applied right-to-left to vertices):
-   *   `T(position) * Rz * Ry * Rx * S(scale) * T(-pivot)`
+   *   `T(position) * T(pivot) * Rz * Ry * Rx * S(scale) * T(-pivot)`
+   *
+   * Because `T(pivot)` cancels `T(-pivot)` when rotation/scale are identity,
+   * `pivot` is completely independent of `position`: it only defines the local
+   * origin around which rotation and scaling occur.
    */
   getMatrix(): Matrix4 {
     const px = this.pivot.x();
     const py = this.pivot.y();
     const pz = this.pivot.z();
+    const hasPivot = px !== 0 || py !== 0 || pz !== 0;
 
     this.matrix
       .setIdentity()
-      .translate(this.position.x(), this.position.y(), this.position.z())
-      .rotate(this.rotation.z(), 0, 0, 1)
+      .translate(this.position.x(), this.position.y(), this.position.z());
+
+    if (hasPivot) {
+      this.matrix.translate(px, py, pz);
+    }
+
+    this.matrix
+      .rotate(-this.rotation.z(), 0, 0, 1)
       .rotate(this.rotation.y(), 0, 1, 0)
       .rotate(this.rotation.x(), 1, 0, 0)
       .scale(this.scale.x(), this.scale.y(), this.scale.z());
 
-    if (px !== 0 || py !== 0 || pz !== 0) {
+    if (hasPivot) {
       this.matrix.translate(-px, -py, -pz);
     }
 

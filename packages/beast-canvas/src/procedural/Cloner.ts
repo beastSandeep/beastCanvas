@@ -3,6 +3,12 @@ import { InstancedMesh, InstancedMeshOptions } from "../shapes/3D/InstancedMesh"
 import { Group } from "../shapes/Group";
 import { Shape } from "../shapes/Shape";
 import { Effect, EffectOptions } from "./effects";
+import {
+  sampleFibonacci,
+  samplePoissonDisk,
+  sampleScatter,
+  sampleVoronoiCells,
+} from "./distributions";
 import { Field } from "./fields";
 import { ArrayModifierLike } from "./modifiers";
 import {
@@ -40,6 +46,10 @@ export type ClonerLayout =
   | "spiral"
   | "curve"
   | "random"
+  | "fibonacci"
+  | "scatter"
+  | "poisson"
+  | "voronoi"
   | "custom";
 
 export interface ClonerOptions {
@@ -79,9 +89,15 @@ export interface ClonerOptions {
   endRadius?: number;
   /** Number of spiral turns. @default 2.5 */
   turns?: number;
-  /** Random bounds `[width, height]` for `"random"` layout. @default [800, 500] */
+  /** Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. @default [800, 500] */
   spread?: [number, number];
-  /** Deterministic PRNG seed for `"random"` layout. @default 1337 */
+  /** Minimum spacing for `"poisson"` layout. @default 42 */
+  minDistance?: number;
+  /** Generate 3D Fibonacci sphere points for `"fibonacci"` layout. @default false */
+  fibonacci3D?: boolean;
+  /** Lloyd relaxation iterations for `"voronoi"` layout. @default 2 */
+  relaxIterations?: number;
+  /** Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. @default 1337 */
   seed?: number;
   /** Curve points for `"curve"` layout. */
   curvePoints?: Vec3[];
@@ -137,8 +153,32 @@ export class Cloner extends Group {
     const maskThreshold = options.maskThreshold ?? 0.5;
     const plane = options.plane ?? "xy";
 
+    const precomputed =
+      layout === "fibonacci"
+        ? sampleFibonacci({ count: totalCandidates, radius, sphere3D: options.fibonacci3D, plane })
+        : layout === "scatter"
+          ? sampleScatter({ count: totalCandidates, spread: options.spread, seed: options.seed, plane })
+          : layout === "poisson"
+            ? samplePoissonDisk({
+                spread: options.spread,
+                minDistance: options.minDistance,
+                maxCount: totalCandidates,
+                seed: options.seed,
+                plane,
+              })
+            : layout === "voronoi"
+              ? sampleVoronoiCells({
+                  count: totalCandidates,
+                  spread: options.spread,
+                  relaxIterations: options.relaxIterations,
+                  seed: options.seed,
+                  plane,
+                }).map((c) => c.centroid)
+              : null;
+
+    const effectiveCandidates = precomputed ? precomputed.length : totalCandidates;
     const cells: GridCellMeta[] = [];
-    for (let i = 0; i < totalCandidates; i++) {
+    for (let i = 0; i < effectiveCandidates; i++) {
       const layerSize = rows * cols;
       const layer = layout === "grid" ? Math.floor(i / layerSize) : 0;
       const inLayer = layout === "grid" ? i % layerSize : i;
@@ -191,6 +231,10 @@ export class Cloner extends Group {
         px = a.x + (b.x - a.x) * localT;
         py = a.y + (b.y - a.y) * localT;
         pz = a.z + (b.z - a.z) * localT;
+      } else if (precomputed) {
+        px = precomputed[i].x;
+        py = precomputed[i].y;
+        pz = precomputed[i].z;
       } else if (layout === "random") {
         px = (rng() - 0.5) * spreadW;
         py = (rng() - 0.5) * spreadH;
@@ -236,7 +280,9 @@ export class Cloner extends Group {
     for (let i = 0; i < finalCount; i++) {
       const m = cells[i];
       const shape = options.createItem(i, m.row, m.col);
-      const fillRgba = Color.toRGBA(shape.fill as string);
+      const rawFill =
+        typeof shape.fill === "function" ? shape.fill() : (shape.fill as unknown as string);
+      const fillRgba = Color.toRGBA(rawFill as string);
       const state = createItemState({
         index: i,
         row: m.row,
@@ -262,7 +308,8 @@ export class Cloner extends Group {
           z: shape.scale.z(),
         },
         color: fillRgba,
-        opacity: shape.opacity,
+        opacity:
+          typeof shape.opacity === "function" ? shape.opacity() : (shape.opacity as unknown as number),
       });
 
       this.items.push(state);

@@ -1,10 +1,12 @@
 import { GLContext } from "../core/GLContext";
 import { Matrix4 } from "../core/math/Matrix";
+import type { Node } from "./Node";
 import { Shape, ShapeOptions } from "./Shape";
 
 export type GroupOptions = Pick<
   ShapeOptions,
   | "name"
+  | "ref"
   | "x"
   | "y"
   | "z"
@@ -17,17 +19,25 @@ export type GroupOptions = Pick<
   | "opacity"
   | "visible"
   | "renderOrder"
->;
+  | "mask"
+  | "invertMask"
+> & {
+  /** Child nodes attached to this group immediately on construction. */
+  children?: Node[];
+};
 
 /**
  * Empty hierarchy container that groups multiple shapes together.
  *
  * Moving, rotating, scaling, hiding, or fading a `Group` automatically propagates
- * to every child added via `group.add(...)` during `Renderer.render()`.
+ * to every child passed via `children: [...]` or added via `group.add(...)` during `Renderer.render()`.
  */
 export class Group extends Shape {
   constructor(options: GroupOptions = {}) {
     super(options);
+    if (options.children?.length) {
+      this.add(...options.children);
+    }
   }
 
   /** Removes all children from this group. */

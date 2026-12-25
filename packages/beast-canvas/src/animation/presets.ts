@@ -22,13 +22,13 @@ export function* fadeIn(
   ease: EasingFn = Easing.easeOutCubic,
 ): ThreadGenerator {
   const from = 0;
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
-    shape.opacity = lerp(from, 1, ease(clamp01(elapsed / duration)));
+    shape.opacity(lerp(from, 1, ease(clamp01(elapsed / duration))));
     elapsed += yield;
   }
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 export function* fadeOut(
@@ -36,13 +36,13 @@ export function* fadeOut(
   duration = 0.5,
   ease: EasingFn = Easing.easeInCubic,
 ): ThreadGenerator {
-  const from = shape.opacity;
+  const from = shape.opacity();
   let elapsed = 0;
   while (elapsed < duration) {
-    shape.opacity = lerp(from, 0, ease(clamp01(elapsed / duration)));
+    shape.opacity(lerp(from, 0, ease(clamp01(elapsed / duration))));
     elapsed += yield;
   }
-  shape.opacity = 0;
+  shape.opacity(0);
 }
 
 // --- Scale / Pop Presets ---
@@ -55,7 +55,7 @@ export function* popIn(
   const targetX = shape.scale.x() || 1;
   const targetY = shape.scale.y() || 1;
   const targetZ = shape.scale.z() || 1;
-  shape.opacity = 0;
+  shape.opacity(0);
   shape.scale.x(0);
   shape.scale.y(0);
   shape.scale.z(0);
@@ -67,13 +67,13 @@ export function* popIn(
     shape.scale.x(targetX * p);
     shape.scale.y(targetY * p);
     shape.scale.z(targetZ * p);
-    shape.opacity = clamp01(raw * 2.2);
+    shape.opacity(clamp01(raw * 2.2));
     elapsed += yield;
   }
   shape.scale.x(targetX);
   shape.scale.y(targetY);
   shape.scale.z(targetZ);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 export function* popOut(
@@ -91,13 +91,13 @@ export function* popOut(
     shape.scale.x(Math.max(0, startX * p));
     shape.scale.y(Math.max(0, startY * p));
     shape.scale.z(Math.max(0, startZ * p));
-    shape.opacity = 1 - raw;
+    shape.opacity(1 - raw);
     elapsed += yield;
   }
   shape.scale.x(0);
   shape.scale.y(0);
   shape.scale.z(0);
-  shape.opacity = 0;
+  shape.opacity(0);
 }
 
 export function* pulse(
@@ -136,7 +136,7 @@ export function* slideIn(
   const startX = targetX + (direction === "left" ? -distance : direction === "right" ? distance : 0);
   const startY = targetY + (direction === "top" ? distance : direction === "bottom" ? -distance : 0);
 
-  shape.opacity = 0;
+  shape.opacity(0);
   shape.position.x(startX);
   shape.position.y(startY);
 
@@ -146,12 +146,12 @@ export function* slideIn(
     const p = ease(raw);
     shape.position.x(lerp(startX, targetX, p));
     shape.position.y(lerp(startY, targetY, p));
-    shape.opacity = clamp01(raw * 1.8);
+    shape.opacity(clamp01(raw * 1.8));
     elapsed += yield;
   }
   shape.position.x(targetX);
   shape.position.y(targetY);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 export function* slideOut(
@@ -172,12 +172,12 @@ export function* slideOut(
     const p = ease(raw);
     shape.position.x(lerp(startX, targetX, p));
     shape.position.y(lerp(startY, targetY, p));
-    shape.opacity = 1 - raw;
+    shape.opacity(1 - raw);
     elapsed += yield;
   }
   shape.position.x(targetX);
   shape.position.y(targetY);
-  shape.opacity = 0;
+  shape.opacity(0);
 }
 
 export function* bounce(
@@ -281,20 +281,20 @@ export function* write(
   ease: EasingFn = Easing.easeInOutCubic,
 ): ThreadGenerator {
   const target = fullText ?? txt.text;
-  const origStroke = txt.stroke;
+  const origStroke = txt.stroke();
   const origLineWidth = txt.lineWidth;
-  const origOpacity = txt.opacity || 1;
+  const origOpacity = txt.opacity() || 1;
   const hasVisibleStroke = Color.toRGBA(origStroke)[3] > 0.01;
   const activeLineWidth =
     origLineWidth > 0 ? origLineWidth : Math.max(0.9, Math.min(2.2, txt.fontSize * 0.016));
 
   txt.text = target;
-  txt.stroke = hasVisibleStroke ? origStroke : (txt.fill as SolidColorInput);
+  txt.stroke(hasVisibleStroke ? origStroke : (txt.fill() as SolidColorInput));
   txt.lineWidth = activeLineWidth;
   txt.fillOpacity = 1;
   txt.strokeProgress = 1;
   txt.writeProgress = 0;
-  txt.opacity = origOpacity;
+  txt.opacity(origOpacity);
 
   let elapsed = 0;
   while (elapsed < duration) {
@@ -304,12 +304,12 @@ export function* write(
   }
 
   txt.text = target;
-  txt.stroke = origStroke;
+  txt.stroke(origStroke);
   txt.lineWidth = origLineWidth;
   txt.fillOpacity = 1;
   txt.strokeProgress = 1;
   txt.writeProgress = 1;
-  txt.opacity = origOpacity;
+  txt.opacity(origOpacity);
 }
 
 /**
@@ -322,19 +322,19 @@ export function* unwrite(
 ): ThreadGenerator {
   const full = txt.text;
   const len = Math.max(1, full.length);
-  const origOpacity = txt.opacity;
+  const origOpacity = txt.opacity();
 
   let elapsed = 0;
   while (elapsed < duration) {
     const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
     const keep = Math.max(0, Math.floor((1 - p) * len));
     txt.text = full.slice(0, keep);
-    txt.opacity = origOpacity * (1 - p * 0.25);
+    txt.opacity(origOpacity * (1 - p * 0.25));
     elapsed += yield;
   }
 
   txt.text = "";
-  txt.opacity = origOpacity;
+  txt.opacity(origOpacity);
 }
 
 /**
@@ -347,19 +347,18 @@ export function* drawBorderThenFill(
   strokeColor?: SolidColorInput,
 ): ThreadGenerator {
   if (shape instanceof Txt) {
-    const origStroke = shape.stroke;
+    const origStroke = shape.stroke();
     const origLineWidth = shape.lineWidth;
-    const origOpacity = shape.opacity || 1;
+    const origOpacity = shape.opacity() || 1;
     const hasVisibleStroke = Color.toRGBA(origStroke)[3] > 0.01;
     const activeLineWidth =
       origLineWidth > 0 ? origLineWidth : Math.max(0.9, Math.min(2.2, shape.fontSize * 0.016));
 
-    shape.stroke =
-      strokeColor ?? (hasVisibleStroke ? origStroke : (shape.fill as SolidColorInput));
+    shape.stroke(strokeColor ?? (hasVisibleStroke ? origStroke : (shape.fill() as SolidColorInput)));
     shape.lineWidth = activeLineWidth;
     shape.fillOpacity = 0;
     shape.strokeProgress = 0;
-    shape.opacity = origOpacity;
+    shape.opacity(origOpacity);
 
     const split = duration * 0.62;
     let elapsed = 0;
@@ -379,41 +378,41 @@ export function* drawBorderThenFill(
       elapsed += yield;
     }
 
-    shape.stroke = origStroke;
+    shape.stroke(origStroke);
     shape.lineWidth = origLineWidth;
     shape.fillOpacity = 1;
     shape.strokeProgress = 1;
-    shape.opacity = origOpacity;
+    shape.opacity(origOpacity);
     return;
   }
 
-  const origStroke = shape.stroke;
+  const origStroke = shape.stroke();
   const origLineWidth = shape.lineWidth;
-  const origOpacity = shape.opacity || 1;
-  const activeStroke = strokeColor ?? (shape.fill as SolidColorInput);
+  const origOpacity = shape.opacity() || 1;
+  const activeStroke = strokeColor ?? (shape.fill() as SolidColorInput);
 
-  shape.stroke = activeStroke;
+  shape.stroke(activeStroke);
   shape.lineWidth = Math.max(3, origLineWidth);
-  shape.opacity = 0;
+  shape.opacity(0);
 
   const split = duration * 0.55;
   let elapsed = 0;
   while (elapsed < duration) {
     if (elapsed < split) {
       const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, split)));
-      shape.opacity = origOpacity * p * 0.55;
+      shape.opacity(origOpacity * p * 0.55);
       shape.lineWidth = lerp(0.5, Math.max(3, origLineWidth), p);
     } else {
       const p = Easing.easeInOutCubic(clamp01((elapsed - split) / Math.max(1e-6, duration - split)));
-      shape.opacity = lerp(origOpacity * 0.55, origOpacity, p);
+      shape.opacity(lerp(origOpacity * 0.55, origOpacity, p));
       shape.lineWidth = lerp(Math.max(3, origLineWidth), origLineWidth, p);
     }
     elapsed += yield;
   }
 
-  shape.stroke = origStroke;
+  shape.stroke(origStroke);
   shape.lineWidth = origLineWidth;
-  shape.opacity = origOpacity;
+  shape.opacity(origOpacity);
 }
 
 /**
@@ -425,7 +424,7 @@ export function* indicate(
   scaleFactor = 1.18,
   duration = 0.65,
 ): ThreadGenerator {
-  const origFill = shape.fill;
+  const origFill = shape.fill();
   const origSx = shape.scale.x();
   const origSy = shape.scale.y();
   const isSolid = !(typeof origFill === "object" && origFill !== null && "stops" in origFill);
@@ -437,14 +436,14 @@ export function* indicate(
     shape.scale.x(origSx * s);
     shape.scale.y(origSy * s);
     if (isSolid) {
-      shape.fill = Color.lerp(origFill as SolidColorInput, highlightColor, wave);
+      shape.fill(Color.lerp(origFill as SolidColorInput, highlightColor, wave));
     }
     elapsed += yield;
   }
 
   shape.scale.x(origSx);
   shape.scale.y(origSy);
-  shape.fill = origFill;
+  shape.fill(origFill);
 }
 
 /**
@@ -485,16 +484,16 @@ export function* flipIn(
 ): ThreadGenerator {
   const rot = axis === "x" ? shape.rotation.x : shape.rotation.y;
   const start = rot() - 90;
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = Easing.easeOutBack(clamp01(elapsed / Math.max(1e-6, duration)));
     rot(lerp(start, 0, p));
-    shape.opacity = clamp01(p * 1.6);
+    shape.opacity(clamp01(p * 1.6));
     elapsed += yield;
   }
   rot(0);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Cinematic flip exit around the X or Y axis. */
@@ -509,25 +508,25 @@ export function* flipOut(
   while (elapsed < duration) {
     const p = Easing.easeInCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     rot(lerp(start, start + 90, p));
-    shape.opacity = 1 - p;
+    shape.opacity(1 - p);
     elapsed += yield;
   }
-  shape.opacity = 0;
+  shape.opacity(0);
 }
 
 /** Smooth scale-up zoom entrance (`0.4 → 1`). */
 export function* zoomIn(shape: Shape, duration = 0.6): ThreadGenerator {
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     const s = lerp(0.4, 1, p);
     shape.scale.set(s, s, s);
-    shape.opacity = p;
+    shape.opacity(p);
     elapsed += yield;
   }
   shape.scale.set(1, 1, 1);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Smooth scale-up zoom exit (`1 → 1.45`). */
@@ -540,55 +539,55 @@ export function* zoomOut(shape: Shape, duration = 0.5): ThreadGenerator {
     const p = Easing.easeInCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     const s = lerp(1, 1.45, p);
     shape.scale.set(sx * s, sy * s, sz * s);
-    shape.opacity = 1 - p;
+    shape.opacity(1 - p);
     elapsed += yield;
   }
-  shape.opacity = 0;
+  shape.opacity(0);
 }
 
 /** Crisp upward slide + fade entrance. */
 export function* revealUp(shape: Shape, distance = 60, duration = 0.65): ThreadGenerator {
   const targetY = shape.position.y();
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     shape.position.y(lerp(targetY - distance, targetY, p));
-    shape.opacity = p;
+    shape.opacity(p);
     elapsed += yield;
   }
   shape.position.y(targetY);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Crisp downward slide + fade entrance. */
 export function* revealDown(shape: Shape, distance = 60, duration = 0.65): ThreadGenerator {
   const targetY = shape.position.y();
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     shape.position.y(lerp(targetY + distance, targetY, p));
-    shape.opacity = p;
+    shape.opacity(p);
     elapsed += yield;
   }
   shape.position.y(targetY);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Snappy elastic pop entrance on all 3 axes. */
 export function* elasticPop(shape: Shape, duration = 0.85): ThreadGenerator {
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const raw = clamp01(elapsed / Math.max(1e-6, duration));
     const s = Math.max(0.01, Easing.easeOutElastic(raw));
     shape.scale.set(s, s, s);
-    shape.opacity = clamp01(raw * 3.5);
+    shape.opacity(clamp01(raw * 3.5));
     elapsed += yield;
   }
   shape.scale.set(1, 1, 1);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Gentle continuous floating bob animation. */
@@ -634,32 +633,121 @@ export function* orbit(
 
 /** Per-shape blur-in reveal using WebGL2 `shape.fx.blur`. */
 export function* blurIn(shape: Shape, duration = 0.7): ThreadGenerator {
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, duration)));
     shape.fx.blur((1 - p) * 0.75);
-    shape.opacity = p;
+    shape.opacity(p);
     elapsed += yield;
   }
   shape.fx.blur(0);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
 
 /** Digital glitch-in entrance using WebGL2 `shape.fx.glitch` + slight micro-jitter. */
 export function* glitchIn(shape: Shape, duration = 0.65): ThreadGenerator {
   const baseX = shape.position.x();
-  shape.opacity = 0;
+  shape.opacity(0);
   let elapsed = 0;
   while (elapsed < duration) {
     const p = clamp01(elapsed / Math.max(1e-6, duration));
     const amt = (1 - p) * 0.85;
     shape.fx.glitch(amt);
     shape.position.x(baseX + Math.sin(elapsed * 95) * 10 * (1 - p));
-    shape.opacity = clamp01(p * 1.8);
+    shape.opacity(clamp01(p * 1.8));
     elapsed += yield;
   }
   shape.fx.glitch(0);
   shape.position.x(baseX);
-  shape.opacity = 1;
+  shape.opacity(1);
 }
+
+/** Bound animation presets exposed via `shape.animate.*`. */
+export interface ShapeAnimateAPI {
+  fadeIn(duration?: number, ease?: EasingFn): ThreadGenerator;
+  fadeOut(duration?: number, ease?: EasingFn): ThreadGenerator;
+  popIn(duration?: number, ease?: EasingFn): ThreadGenerator;
+  popOut(duration?: number, ease?: EasingFn): ThreadGenerator;
+  pulse(scaleFactor?: number, duration?: number): ThreadGenerator;
+  slideIn(
+    direction?: SlideDirection,
+    distance?: number,
+    duration?: number,
+    ease?: EasingFn,
+  ): ThreadGenerator;
+  slideOut(
+    direction?: SlideDirection,
+    distance?: number,
+    duration?: number,
+    ease?: EasingFn,
+  ): ThreadGenerator;
+  bounce(height?: number, duration?: number): ThreadGenerator;
+  shake(intensity?: number, duration?: number): ThreadGenerator;
+  spin(
+    degrees?: number,
+    duration?: number,
+    axis?: "x" | "y" | "z",
+    ease?: EasingFn,
+  ): ThreadGenerator;
+  flipIn(duration?: number, axis?: "x" | "y"): ThreadGenerator;
+  flipOut(duration?: number, axis?: "x" | "y"): ThreadGenerator;
+  zoomIn(duration?: number): ThreadGenerator;
+  zoomOut(duration?: number): ThreadGenerator;
+  revealUp(distance?: number, duration?: number): ThreadGenerator;
+  revealDown(distance?: number, duration?: number): ThreadGenerator;
+  elasticPop(duration?: number): ThreadGenerator;
+  floatLoop(amplitude?: number, duration?: number, cycles?: number): ThreadGenerator;
+  orbit(
+    radiusX: number,
+    radiusY?: number,
+    duration?: number,
+    turns?: number,
+    centerX?: number,
+    centerY?: number,
+  ): ThreadGenerator;
+  blurIn(duration?: number): ThreadGenerator;
+  glitchIn(duration?: number): ThreadGenerator;
+  drawBorderThenFill(duration?: number, strokeColor?: SolidColorInput): ThreadGenerator;
+  indicate(
+    highlightColor?: SolidColorInput,
+    scaleFactor?: number,
+    duration?: number,
+  ): ThreadGenerator;
+}
+
+/** Creates a `ShapeAnimateAPI` object bound to `shape`. */
+export function createShapeAnimateAPI(shape: Shape): ShapeAnimateAPI {
+  return {
+    fadeIn: (duration, ease) => fadeIn(shape, duration, ease),
+    fadeOut: (duration, ease) => fadeOut(shape, duration, ease),
+    popIn: (duration, ease) => popIn(shape, duration, ease),
+    popOut: (duration, ease) => popOut(shape, duration, ease),
+    pulse: (scaleFactor, duration) => pulse(shape, scaleFactor, duration),
+    slideIn: (direction, distance, duration, ease) =>
+      slideIn(shape, direction, distance, duration, ease),
+    slideOut: (direction, distance, duration, ease) =>
+      slideOut(shape, direction, distance, duration, ease),
+    bounce: (height, duration) => bounce(shape, height, duration),
+    shake: (intensity, duration) => shake(shape, intensity, duration),
+    spin: (degrees, duration, axis, ease) => spin(shape, degrees, duration, axis, ease),
+    flipIn: (duration, axis) => flipIn(shape, duration, axis),
+    flipOut: (duration, axis) => flipOut(shape, duration, axis),
+    zoomIn: (duration) => zoomIn(shape, duration),
+    zoomOut: (duration) => zoomOut(shape, duration),
+    revealUp: (distance, duration) => revealUp(shape, distance, duration),
+    revealDown: (distance, duration) => revealDown(shape, distance, duration),
+    elasticPop: (duration) => elasticPop(shape, duration),
+    floatLoop: (amplitude, duration, cycles) => floatLoop(shape, amplitude, duration, cycles),
+    orbit: (radiusX, radiusY, duration, turns, centerX, centerY) =>
+      orbit(shape, radiusX, radiusY, duration, turns, centerX, centerY),
+    blurIn: (duration) => blurIn(shape, duration),
+    glitchIn: (duration) => glitchIn(shape, duration),
+    drawBorderThenFill: (duration, strokeColor) =>
+      drawBorderThenFill(shape, duration, strokeColor),
+    indicate: (highlightColor, scaleFactor, duration) =>
+      indicate(shape, highlightColor, scaleFactor, duration),
+  };
+}
+
+Shape.registerAnimateFactory(createShapeAnimateAPI);

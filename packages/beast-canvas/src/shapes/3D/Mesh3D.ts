@@ -496,7 +496,7 @@ export class Mesh3D extends Shape {
   /** Splits this mesh into two new `Mesh3D` halves along `axis` at `value`. */
   split(axis: DeformAxis = "x", value = 0): [Mesh3D, Mesh3D] {
     const [a, b] = splitGeometry(this.geometry, axis, value);
-    return [new Mesh3D(a, { size: 0, fill: this.fill }), new Mesh3D(b, { size: 0, fill: this.fill })];
+    return [new Mesh3D(a, { size: 0, fill: this.fill() }), new Mesh3D(b, { size: 0, fill: this.fill() })];
   }
 
   /** Creates a `Mesh3D` synchronously from Wavefront `.OBJ` text. */
@@ -525,9 +525,9 @@ export class Mesh3D extends Shape {
     return Mesh3D.fromSTL(buf, options);
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     if (worldOpacity < 1) return false;
-    return !Color.hasAlpha(this.fill);
+    return !Color.hasAlpha(this.fill());
   }
 
   private ensureGPU(ctx: GLContext): MeshGPU {
@@ -571,7 +571,7 @@ export class Mesh3D extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const gpu = this.ensureGPU(ctx);
     const mode = resolveViewMode(ctx, this.viewMode);
@@ -585,7 +585,7 @@ export class Mesh3D extends Shape {
       uNormalMatrix: this.normalMatrix,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, gpu.program) : Material.emptyUniforms()),
     });

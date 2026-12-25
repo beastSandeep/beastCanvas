@@ -17,9 +17,9 @@ export class CommitDot extends Circle {
 
     const ring = new Circle({
       name: `${this.name}-ring`,
-      radius: () => this.radius * (1 + this.pulseSignal() * 1.6),
+      radius: () => this.radius() * (1 + this.pulseSignal() * 1.6),
       fill: "rgba(0,0,0,0)",
-      stroke: options.ringColor ?? (() => this.fill as string),
+      stroke: options.ringColor ?? (() => this.fill() as string),
       lineWidth: 3,
       opacity: 1,
     });

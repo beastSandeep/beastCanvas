@@ -127,7 +127,7 @@ export class BezierCurve extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const segs = Math.max(4, Math.floor(this.segments));
     const vertCount = (segs + 1) * 2;
@@ -167,7 +167,7 @@ export class BezierCurve extends Shape {
     program.use();
     program.setUniforms({
       uMVP: this.mvp,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
     });
 

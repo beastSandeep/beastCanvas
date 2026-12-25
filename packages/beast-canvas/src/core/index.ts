@@ -28,10 +28,10 @@ export {
 export type { WebGPUContextOptions } from "./WebGPUContext";
 export { DualBackendCompositor } from "./DualBackendCompositor";
 export type { DualBackendCompositorOptions } from "./DualBackendCompositor";
-export { createBackend, resolveBackend } from "./backend";
-export type { BackendInstance, BackendOptions } from "./backend";
-export { createEngine } from "./engine";
+export { createBackend, createEngine, resolveBackend } from "./engine";
 export type {
+  BackendInstance,
+  BackendOptions,
   CreateEngineOptions,
   EngineStats,
   RenderBackendContext,
@@ -48,6 +48,16 @@ export { GLASS_FRAGMENT_SHADER, GlassMaterial } from "./GlassMaterial";
 export type { GlassMaterialOptions } from "./GlassMaterial";
 export { Textures } from "./Textures";
 export type { ProceduralTextureOptions, TextureMapsBundle } from "./Textures";
+export {
+  generateContourMap,
+  generateCracksMap,
+  generateErosionMap,
+  generateFlowMap,
+  generateTopographicMap,
+  generateWeatheringMap,
+  heightToNormalMap,
+} from "./surfaceMaps";
+export type { SurfaceHeightMap, SurfaceMapOptions } from "./surfaceMaps";
 export { Framebuffer } from "./Framebuffer";
 export type { FramebufferOptions } from "./Framebuffer";
 export { RenderObject } from "./RenderObject";

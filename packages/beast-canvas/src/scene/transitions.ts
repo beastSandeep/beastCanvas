@@ -70,10 +70,10 @@ export function* fadeTransition(
   let elapsed = 0;
   while (elapsed < duration) {
     const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-    curtain.opacity = mode === "in" ? 1 - p : p;
+    curtain.opacity(mode === "in" ? 1 - p : p);
     elapsed += yield;
   }
-  curtain.opacity = mode === "in" ? 0 : 1;
+  curtain.opacity(mode === "in" ? 0 : 1);
   if (mode === "in") scene.remove(curtain);
   markTransition(scene, null);
 }
@@ -189,7 +189,7 @@ export function* flashTransition(
   let elapsed = 0;
   while (elapsed < duration) {
     const p = clamp01(elapsed / Math.max(1e-6, duration));
-    flash.opacity = Math.sin(p * Math.PI) * (1 - ease(p) * 0.2);
+    flash.opacity(Math.sin(p * Math.PI) * (1 - ease(p) * 0.2));
     elapsed += yield;
   }
   scene.remove(flash);

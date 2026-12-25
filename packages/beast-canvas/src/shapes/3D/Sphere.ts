@@ -211,16 +211,16 @@ export class Sphere extends Shape {
     this.shininess = options.shininess ?? 48;
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     if (worldOpacity < 1) return false;
-    return !Color.hasAlpha(this.fill);
+    return !Color.hasAlpha(this.fill());
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const gpu = getSphereGPU(ctx, this.segments, this.rings);
     const mode = resolveViewMode(ctx, this.viewMode);
@@ -235,7 +235,7 @@ export class Sphere extends Shape {
       uRadius: this.radius,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, gpu.program) : Material.emptyUniforms()),
     });

@@ -31,6 +31,16 @@ export interface SpringToOptions {
 }
 
 type CurveLike = Pick<BezierCurve, "p0" | "p1" | "p2" | "p3" | "position">;
+type SampledPathLike = {
+  getPointAt(t: number): [number, number];
+  getTangentAt?(t: number): [number, number];
+  position?: Node["position"];
+};
+type PathLike = CurveLike | SampledPathLike;
+
+function isSampledPath(curve: PathLike): curve is SampledPathLike {
+  return typeof (curve as SampledPathLike).getPointAt === "function";
+}
 
 /** Evaluates a cubic Bezier curve at `t` (`0..1`) in world space. */
 export function evaluateBezierPoint(curve: CurveLike, t: number): [number, number] {
@@ -71,15 +81,15 @@ export function evaluateBezierTangent(curve: CurveLike, t: number): [number, num
 }
 
 /**
- * Animates any `Node`, `Shape`, `Light`, or `Group` smoothly along a `BezierCurve`.
+ * Animates any `Node`, `Shape`, `Light`, or `Group` smoothly along a `BezierCurve` or `Spline`.
  *
  * ```ts
- * yield* followPath(dot, curve, 1.8, { orient: true });
+ * yield* followPath(dot, spline, 1.8, { orient: true });
  * ```
  */
 export function* followPath(
   node: Node,
-  curve: CurveLike,
+  curve: PathLike,
   duration = 1.5,
   options: FollowPathOptions = {},
 ): ThreadGenerator {
@@ -91,15 +101,36 @@ export function* followPath(
   const reverse = options.reverse ?? false;
 
   const applyAt = (t: number) => {
-    const [px, py] = evaluateBezierPoint(curve, t);
+    let px: number;
+    let py: number;
+    let dx = 0;
+    let dy = 0;
+    if (isSampledPath(curve)) {
+      const [lx, ly] = curve.getPointAt(t);
+      const coX = curve.position ? curve.position.x() : 0;
+      const coY = curve.position ? curve.position.y() : 0;
+      px = coX + lx;
+      py = coY + ly;
+      if (orient && curve.getTangentAt) {
+        [dx, dy] = curve.getTangentAt(t);
+      }
+    } else {
+      [px, py] = evaluateBezierPoint(curve, t);
+      if (orient) {
+        [dx, dy] = evaluateBezierTangent(curve, t);
+        // Handle degenerate tangent when p1 === p0 (or p2 === p3)
+        if (Math.hypot(dx, dy) <= 1e-5) {
+          const probe = t < 0.5 ? Math.min(1, t + 0.01) : Math.max(0, t - 0.01);
+          [dx, dy] = evaluateBezierTangent(curve, probe);
+        }
+      }
+    }
     node.position.x(px + ox);
     node.position.y(py + oy);
-    if (orient) {
-      const [dx, dy] = evaluateBezierTangent(curve, t);
-      if (Math.hypot(dx, dy) > 1e-5) {
-        const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
-        node.rotation.z(deg + angleOffset + (reverse ? 180 : 0));
-      }
+    if (orient && Math.hypot(dx, dy) > 1e-5) {
+      // Negate atan2 because positive rotation.z is clockwise in +Y-up world space
+      const deg = (-Math.atan2(dy, dx) * 180) / Math.PI;
+      node.rotation.z(deg + angleOffset + (reverse ? 180 : 0));
     }
   };
 

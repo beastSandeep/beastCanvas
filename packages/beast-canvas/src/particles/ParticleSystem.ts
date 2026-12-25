@@ -181,6 +181,11 @@ export class ParticleSystem extends Shape {
     return this.activeBackend;
   }
 
+  /** Returns `true` once `initWebGPU()` has succeeded and compute shaders are active. */
+  hasWebGPU(): boolean {
+    return this.gpuState !== null;
+  }
+
   /** Current elapsed simulation time in seconds. */
   get time(): number {
     return this.simTime;
@@ -466,7 +471,7 @@ export class ParticleSystem extends Shape {
    * Renders particles directly from the GPU storage buffer onto a WebGPU canvas
    * (zero CPU readback). Call after `initWebGPU()` and `step()`.
    */
-  renderWebGPU(viewProj: Matrix4, worldOpacity = this.opacity, clearAlpha = 0): boolean {
+  renderWebGPU(viewProj: Matrix4, worldOpacity = this.opacity(), clearAlpha = 0): boolean {
     const state = this.gpuState;
     if (!state) return false;
 
@@ -621,6 +626,7 @@ export class ParticleSystem extends Shape {
             break;
           }
           case "drag":
+          case "friction":
             dragSum += str;
             break;
           case "gravity":
@@ -784,8 +790,11 @@ export class ParticleSystem extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
+    // When running on the live WebGPU compute canvas in Studio, skip the WebGL2 fallback draw
+    if (this.gpuState) return;
+
     if (this.autoStep) {
       this.step(1 / 60);
     }

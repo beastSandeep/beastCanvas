@@ -22,11 +22,38 @@ export function* waitFor(seconds: number): ThreadGenerator {
 }
 
 /**
- * Runs multiple generator animations in parallel until ALL of them (and any
- * child threads they fork via `yield`) finish.
+ * Delays running `task` by `seconds` of animation time (matching Motion Canvas `delay()`).
+ *
+ * ```ts
+ * yield* all(
+ *   circle.position([0, 0], 0.5, Easing.easeOutBack),
+ *   delay(0.2, rect.height(100, 0.5, Easing.easeInExpo)),
+ * );
+ * ```
  */
-export function* all(...tasks: ThreadGenerator[]): ThreadGenerator {
-  const threads = tasks.map((t) => new Thread(t)).filter((th) => th.step(0));
+export function* delay(
+  seconds: number,
+  task?: ThreadGenerator | undefined | null | false,
+): ThreadGenerator {
+  if (seconds > 0) {
+    yield* waitFor(seconds);
+  }
+  if (task) {
+    yield* task;
+  }
+}
+
+/**
+ * Runs multiple generator animations in parallel until ALL of them (and any
+ * child threads they fork via `yield`) finish. Safely ignores `undefined`/`null`/`false`.
+ */
+export function* all(
+  ...tasks: Array<ThreadGenerator | undefined | null | false>
+): ThreadGenerator {
+  const threads = tasks
+    .filter((t): t is ThreadGenerator => Boolean(t))
+    .map((t) => new Thread(t))
+    .filter((th) => th.step(0));
   while (threads.length > 0) {
     const dt = yield;
     for (let i = threads.length - 1; i >= 0; i--) {
@@ -39,10 +66,14 @@ export function* all(...tasks: ThreadGenerator[]): ThreadGenerator {
 
 /**
  * Runs multiple generator animations in parallel and finishes as soon as the FIRST one completes.
+ * Safely ignores `undefined`/`null`/`false`.
  */
-export function* any(...tasks: ThreadGenerator[]): ThreadGenerator {
-  if (tasks.length === 0) return;
-  const threads = tasks.map((t) => new Thread(t));
+export function* any(
+  ...tasks: Array<ThreadGenerator | undefined | null | false>
+): ThreadGenerator {
+  const active = tasks.filter((t): t is ThreadGenerator => Boolean(t));
+  if (active.length === 0) return;
+  const threads = active.map((t) => new Thread(t));
   for (const th of threads) {
     if (!th.step(0)) return;
   }

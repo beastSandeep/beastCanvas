@@ -40,9 +40,12 @@ out vec4 fragColor;
 
 void main() {
   vec4 tex = texture(uTex, vUv);
-  float alpha = tex.a * uOpacity;
-  if (alpha <= 0.001) discard;
-  fragColor = vec4(tex.rgb, alpha);
+  float a = tex.a;
+  if (a <= 0.015) discard;
+  vec3 rgb = clamp(tex.rgb / a, 0.0, 1.0);
+  float alpha = a * uOpacity;
+  if (alpha <= 0.005) discard;
+  fragColor = vec4(rgb, alpha);
 }
 `;
 
@@ -91,7 +94,7 @@ export interface SvgPathOptions extends ShapeOptions {
   fillOpacity?: SignalProp<number>;
   /** Progressive stroke draw (`0..1`). @default 1 */
   strokeProgress?: SignalProp<number>;
-  /** High-DPI rasterization scale. @default 2 */
+  /** High-DPI rasterization scale. @default 3 */
   resolution?: number;
 }
 
@@ -133,7 +136,7 @@ export class SvgPath extends Shape {
     this.viewBox = options.viewBox ?? [0, 0, 100, 100];
     this.width = options.width ?? 160;
     this.height = options.height ?? 160;
-    this.resolution = options.resolution ?? 2;
+    this.resolution = options.resolution ?? 3;
     this._fillOpacity = options.fillOpacity ?? 1;
     this._strokeProgress = options.strokeProgress ?? 1;
     this.measureLength();
@@ -171,7 +174,7 @@ export class SvgPath extends Shape {
 
   /** Animates only the path outline drawing from `0 → 1`. */
   *drawStroke(duration = 1.0, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
-    this.opacity = 1;
+    this.opacity(1);
     this.fillOpacity = 0;
     this.strokeProgress = 0;
     let elapsed = 0;
@@ -184,7 +187,7 @@ export class SvgPath extends Shape {
 
   /** Manim-style path reveal: draws stroke (`0→70%`), then fades fill in (`70→100%`). */
   *write(duration = 1.2, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
-    this.opacity = 1;
+    this.opacity(1);
     this.fillOpacity = 0;
     this.strokeProgress = 0;
     let elapsed = 0;
@@ -202,18 +205,21 @@ export class SvgPath extends Shape {
     return [this.width * 0.5, this.height * 0.5];
   }
 
-  private ensureTexture(ctx: GLContext): boolean {
+  private ensureTexture(ctx: GLContext, worldScale = 1): boolean {
     if (typeof document === "undefined" || !this.d) return false;
-    const fillCss = toCSS(this.fill as SolidColorInput);
-    const strokeCss = toCSS(this.stroke);
+    const fillCss = toCSS(this.fill() as SolidColorInput);
+    const strokeCss = toCSS(this.stroke());
     const fo = this.fillOpacity;
     const sp = this.strokeProgress;
-    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.lineWidth}|${fo.toFixed(3)}|${sp.toFixed(3)}|${this.resolution}`;
+    // Scale-aware oversampling (bucketed by 25% steps so small animations don't thrash)
+    const targetRes = Math.min(8, Math.max(this.resolution, this.resolution * Math.max(1, worldScale)));
+    const bucketRes = Math.ceil(targetRes * 2) / 2;
+    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.lineWidth}|${fo.toFixed(3)}|${sp.toFixed(3)}|${bucketRes}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return true;
     this.lastKey = key;
 
     const pad = Math.max(4, this.lineWidth * 2 + 4);
-    const scale = Math.min(Math.max(1, this.resolution), 2048 / Math.max(this.width, this.height, 1));
+    const scale = Math.min(bucketRes, 4096 / Math.max(this.width + pad * 2, this.height + pad * 2, 1));
     const pw = Math.max(4, Math.ceil((this.width + pad * 2) * scale));
     const ph = Math.max(4, Math.ceil((this.height + pad * 2) * scale));
     if (!this.canvas2d) this.canvas2d = document.createElement("canvas");
@@ -240,7 +246,8 @@ export class SvgPath extends Shape {
       c2d.fill(path);
       c2d.restore();
     }
-    if (this.lineWidth > 0 && sp > 0.002) {
+    const strokeRgba = Color.toRGBA(this.stroke());
+    if (this.lineWidth > 0 && sp > 0.002 && strokeRgba[3] > 0.001) {
       c2d.save();
       c2d.strokeStyle = strokeCss;
       c2d.lineWidth = this.lineWidth / Math.max(1e-4, Math.min(sx, sy));
@@ -261,9 +268,11 @@ export class SvgPath extends Shape {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.canvas2d);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -274,9 +283,11 @@ export class SvgPath extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
-    if (!this.ensureTexture(ctx) || !this.tex) return;
+    const e = model.elements;
+    const worldScale = Math.max(Math.hypot(e[0], e[1]), Math.hypot(e[4], e[5]));
+    if (!this.ensureTexture(ctx, worldScale) || !this.tex) return;
     const { program, vao } = getSvgPathGPU(ctx);
     const gl = ctx.gl;
     const pad = Math.max(4, this.lineWidth * 2 + 4);

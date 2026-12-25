@@ -1,4 +1,4 @@
-import { SignalProp } from "../../animation/signal";
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -97,7 +97,8 @@ void main() {
   float d = sdRoundedBox(vLocalPos, halfSize, r);
 
   // Rotation-invariant ~1px anti-aliasing half-width
-  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+  // Full-pixel isotropic SDF anti-aliasing
+  float aa = max(0.85 * length(vec2(dFdx(d), dFdy(d))), 0.3);
 
   vec2 normUv = vLocalPos / max(uSize, vec2(0.0001));
   vec4 fillSample = uHasSurfaceTex == 1
@@ -159,52 +160,56 @@ function getRectGPU(ctx: GLContext): RectGPU {
  * border strokes, opacity, crisp AA, and full 3D transforms with pivot points.
  */
 export class Rect extends Shape {
-  private _width: SignalProp<number>;
-  private _height: SignalProp<number>;
-  private _radius: SignalProp<number>;
+  /** Animatable width signal (`rect.width()`, `rect.width(300)`, `yield* rect.width(300, 0.5)`). */
+  readonly width: NumberSignal<this>;
+  /** Animatable height signal (`rect.height()`, `rect.height(200)`, `yield* rect.height(200, 0.5)`). */
+  readonly height: NumberSignal<this>;
+  /** Animatable corner radius signal (`rect.radius()`, `rect.radius(24)`, `yield* rect.radius(24, 0.5)`). */
+  readonly radius: NumberSignal<this>;
+  private reactiveWidth: (() => number) | null = null;
+  private reactiveHeight: (() => number) | null = null;
+  private reactiveRadius: (() => number) | null = null;
   private mvp = new Matrix4();
 
   constructor(options: RectOptions = {}) {
     super(options);
-    this._width = options.width ?? 100;
-    this._height = options.height ?? 100;
-    this._radius = options.radius ?? 0;
+    this.reactiveWidth = typeof options.width === "function" ? options.width : null;
+    this.reactiveHeight = typeof options.height === "function" ? options.height : null;
+    this.reactiveRadius = typeof options.radius === "function" ? options.radius : null;
+    this.width = createNumberSignal<this>(
+      this.reactiveWidth ? this.reactiveWidth() : typeof options.width === "number" ? options.width : 100,
+      this,
+    );
+    this.height = createNumberSignal<this>(
+      this.reactiveHeight ? this.reactiveHeight() : typeof options.height === "number" ? options.height : 100,
+      this,
+    );
+    this.radius = createNumberSignal<this>(
+      this.reactiveRadius ? this.reactiveRadius() : typeof options.radius === "number" ? options.radius : 0,
+      this,
+    );
   }
 
-  get width(): number {
-    return typeof this._width === "function" ? this._width() : this._width;
-  }
-
-  set width(value: SignalProp<number>) {
-    this._width = value;
-  }
-
-  get height(): number {
-    return typeof this._height === "function" ? this._height() : this._height;
-  }
-
-  set height(value: SignalProp<number>) {
-    this._height = value;
-  }
-
-  get radius(): number {
-    return typeof this._radius === "function" ? this._radius() : this._radius;
-  }
-
-  set radius(value: SignalProp<number>) {
-    this._radius = value;
+  override syncReactiveProps(): void {
+    super.syncReactiveProps();
+    if (this.reactiveWidth) this.width(this.reactiveWidth());
+    if (this.reactiveHeight) this.height(this.reactiveHeight());
+    if (this.reactiveRadius) this.radius(this.reactiveRadius());
   }
 
   protected override getHalfSize(): [number, number] {
-    return [this.width * 0.5, this.height * 0.5];
+    return [this.width() * 0.5, this.height() * 0.5];
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
+    const w = this.width();
+    const h = this.height();
+    if (w <= 0 || h <= 0) return;
     const { program, vao } = getRectGPU(ctx);
     const pad = Math.max(this.lineWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
@@ -213,16 +218,16 @@ export class Rect extends Shape {
     program.use();
     program.setUniforms({
       uMVP: this.mvp,
-      uQuadSize: [this.width + pad, this.height + pad],
-      uSize: [this.width, this.height],
-      uRadius: this.radius,
+      uQuadSize: [w + pad, h + pad],
+      uSize: [w, h],
+      uRadius: this.radius(),
       uLineWidth: this.lineWidth,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uSurfaceTex: 1,
       uHasSurfaceTex: hasSurfaceTex ? 1 : 0,
       uTexRepeat: this.fillTextureRepeat,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
     });
 
     vao.bind();

@@ -5,6 +5,17 @@ import { Vector3 } from "../core/math/Vector";
 import { Transform } from "../core/Transform";
 import { ProjectionMode } from "../types";
 
+export interface DepthOfFieldOptions {
+  /** Enable cinematic depth-of-field blur simulation. @default false */
+  enabled?: boolean;
+  /** Distance from camera to the sharp focal plane in world units. @default 1304 */
+  focusDistance?: number;
+  /** Aperture intensity (higher = shallower focus / stronger background bokeh). @default 0.35 */
+  aperture?: number;
+  /** Maximum blur radius in pixels for out-of-focus layers. @default 12 */
+  maxBlur?: number;
+}
+
 export interface CameraOptions {
   projection?: ProjectionMode;
   x?: number;
@@ -21,6 +32,8 @@ export interface CameraOptions {
   orthoNear?: number;
   orthoFar?: number;
   target?: Vector3 | null;
+  /** Optional cinematic depth-of-field settings. */
+  depthOfField?: DepthOfFieldOptions;
 }
 
 /**
@@ -45,6 +58,7 @@ export class Camera extends Transform {
 
   target: Vector3 | null;
   up: Vector3 = new Vector3(0, 1, 0);
+  depthOfField: Required<DepthOfFieldOptions>;
 
   private projectionMatrix = new Matrix4();
   private viewMatrix = new Matrix4();
@@ -70,6 +84,48 @@ export class Camera extends Transform {
       this.pivot.set(options.pivot.x(), options.pivot.y(), options.pivot.z());
     }
     this.target = options.target ?? null;
+    this.depthOfField = {
+      enabled: options.depthOfField?.enabled ?? false,
+      focusDistance: options.depthOfField?.focusDistance ?? 1304,
+      aperture: options.depthOfField?.aperture ?? 0.35,
+      maxBlur: options.depthOfField?.maxBlur ?? 12,
+    };
+  }
+
+  /** Configures cinematic depth-of-field on this camera. */
+  setDepthOfField(opts: DepthOfFieldOptions): this {
+    if (opts.enabled !== undefined) this.depthOfField.enabled = opts.enabled;
+    if (opts.focusDistance !== undefined) this.depthOfField.focusDistance = Math.max(1, opts.focusDistance);
+    if (opts.aperture !== undefined) this.depthOfField.aperture = Math.max(0, Math.min(2, opts.aperture));
+    if (opts.maxBlur !== undefined) this.depthOfField.maxBlur = Math.max(0, opts.maxBlur);
+    return this;
+  }
+
+  /** Computes the blur radius (in pixels) for an object at world depth `z`. */
+  getBlurForDepth(worldZ: number): number {
+    if (!this.depthOfField.enabled) return 0;
+    const dist = Math.abs(this.position.z() - worldZ);
+    const coc = Math.abs(dist - this.depthOfField.focusDistance) * 0.0025 * this.depthOfField.aperture;
+    return Math.min(this.depthOfField.maxBlur, coc * this.depthOfField.maxBlur);
+  }
+
+  /** Smoothly animates rack focus (`depthOfField.focusDistance`) over `duration` seconds. */
+  *focusTo(
+    distance: number,
+    duration = 0.8,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const from = this.depthOfField.focusDistance;
+    let elapsed = 0;
+    while (elapsed < duration) {
+      this.depthOfField.focusDistance = lerp(
+        from,
+        Math.max(1, distance),
+        ease(clamp01(elapsed / Math.max(1e-6, duration))),
+      );
+      elapsed += yield;
+    }
+    this.depthOfField.focusDistance = Math.max(1, distance);
   }
 
   /**

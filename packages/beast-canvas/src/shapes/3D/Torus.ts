@@ -227,16 +227,16 @@ export class Torus extends Shape {
     this.shininess = options.shininess ?? 56;
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     if (worldOpacity < 1) return false;
-    return !Color.hasAlpha(this.fill);
+    return !Color.hasAlpha(this.fill());
   }
 
   draw(
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const gpu = getTorusGPU(
       ctx,
@@ -256,7 +256,7 @@ export class Torus extends Shape {
       uNormalMatrix: this.normalMatrix,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
-      ...Color.toFillUniforms(this.fill),
+      ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, gpu.program) : Material.emptyUniforms()),
     });

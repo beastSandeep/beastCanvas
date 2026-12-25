@@ -303,8 +303,8 @@ export class Svg extends Shape {
 
   /** Smoothly reveals the SVG left-to-right (`0 → 1`). */
   *drawReveal(duration = 1.0, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
-    const prevOpacity = this.opacity;
-    this.opacity = 1;
+    const prevOpacity = this.opacity();
+    this.opacity(prevOpacity || 1);
     this.drawProgress = 0;
     let elapsed = 0;
     while (elapsed < duration) {
@@ -312,7 +312,7 @@ export class Svg extends Shape {
       elapsed += yield;
     }
     this.drawProgress = 1;
-    this.opacity = prevOpacity === 0 ? 1 : prevOpacity;
+    this.opacity(prevOpacity || 1);
   }
 
   /** Smoothly transitions the SVG `tint` color via `Color.lerp()`. */
@@ -466,7 +466,7 @@ export class Svg extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const hasTex = this.ensureTexture(ctx);
     if (!hasTex && this.lineWidth <= 0) return;
@@ -488,7 +488,7 @@ export class Svg extends Shape {
       uUVScale: computeUVScale(w, h, this._naturalW, this._naturalH, this.fit),
       uRadius: this.radius,
       uLineWidth: this.lineWidth,
-      uStroke: Color.toRGBA(this.stroke),
+      uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uTex: 0,
       uHasTex: hasTex ? 1 : 0,

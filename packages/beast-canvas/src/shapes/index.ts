@@ -1,5 +1,5 @@
-export { Node } from "./Node";
-export type { NodeOptions } from "./Node";
+export { is, Node } from "./Node";
+export type { NodeConstructor, NodeOptions } from "./Node";
 export { Shape } from "./Shape";
 export type { BlendMode, ShapeOptions, SurfaceTextureInput } from "./Shape";
 export { Group } from "./Group";

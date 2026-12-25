@@ -210,7 +210,7 @@ export class Light extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     // Hidden glow mode: still illuminates 3D meshes via Renderer's Blinn-Phong lighting
     if (!this.showGlow) return;
@@ -227,7 +227,7 @@ export class Light extends Shape {
     program.setUniforms({
       uMVP: this.mvp,
       uQuadSize: this.radius * 2,
-      uColor: Color.toRGBA(this.fill as SolidColorInput),
+      uColor: Color.toRGBA(this.fill() as SolidColorInput),
       uRadius: this.radius,
       uIntensity: this.intensity,
       uFalloff: Math.max(0.2, this.falloff),

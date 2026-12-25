@@ -290,24 +290,24 @@ export class Latex extends Shape {
 
   /** Smoothly transitions the equation text to `nextTex`. */
   *edit(nextTex: string, duration = 0.8): ThreadGenerator {
-    const startOpacity = this.opacity;
+    const startOpacity = this.opacity();
     let elapsed = 0;
     let swapped = false;
     while (elapsed < duration) {
       const p = clamp01(elapsed / Math.max(1e-6, duration));
       if (p < 0.5) {
-        this.opacity = startOpacity * (1 - p * 2);
+        this.opacity(startOpacity * (1 - p * 2));
       } else {
         if (!swapped) {
           this._tex = nextTex;
           swapped = true;
         }
-        this.opacity = startOpacity * ((p - 0.5) * 2);
+        this.opacity(startOpacity * ((p - 0.5) * 2));
       }
       elapsed += yield;
     }
     this._tex = nextTex;
-    this.opacity = startOpacity;
+    this.opacity(startOpacity);
   }
 
   /** Smoothly replaces `from` with `to` inside the current LaTeX string. */
@@ -321,7 +321,7 @@ export class Latex extends Shape {
 
   private ensureTexture(ctx: GLContext): void {
     const rawTex = this.tex;
-    const cssFill = colorToCSS(this.fill as SolidColorInput);
+    const cssFill = colorToCSS(this.fill() as SolidColorInput);
     const key = `${rawTex}|${this.fontSize}|${cssFill}|${this.padding}|${this.display ? 1 : 0}`;
     if (key === this.lastKey && this.texture && this.texOwner === ctx) return;
     this.lastKey = key;
@@ -387,7 +387,7 @@ export class Latex extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     this.ensureTexture(ctx);
     if (!this.texture) return;

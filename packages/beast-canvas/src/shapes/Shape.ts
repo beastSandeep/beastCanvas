@@ -1,14 +1,17 @@
 import { clamp01, Easing, EasingFn, lerp } from "../animation/easing";
-import { SignalProp } from "../animation/signal";
+import type { ShapeAnimateAPI } from "../animation/presets";
+import { CallableSignal, Signal, SignalProp } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
 import { BBox } from "../core/BBox";
 import { Color, FillInput, SolidColorInput } from "../core/Color";
 import { GLContext } from "../core/GLContext";
 import { Material } from "../core/Material";
 import { Matrix4 } from "../core/math/Matrix";
+import { Texture2D } from "../core/Texture2D";
 import { PostProcess } from "../renderer/PostProcess";
 import { ShaderInput } from "../renderer/CustomShader";
 import { ViewMode } from "../renderer/Lighting";
+import { ProceduralTexture } from "../textures/ProceduralTexture";
 import { Node, NodeOptions } from "./Node";
 
 export type BlendMode =
@@ -25,7 +28,24 @@ export type BlendMode =
   | "destination-in"
   | "destination-out";
 
-export type SurfaceTextureInput = HTMLCanvasElement | HTMLImageElement | ImageBitmap | null;
+export type SurfaceTextureInput =
+  | Texture2D
+  | ProceduralTexture
+  | HTMLCanvasElement
+  | HTMLImageElement
+  | ImageBitmap
+  | null;
+
+export type MaskChannel = "alpha" | "luma" | "red";
+
+export type MaskInput =
+  | Texture2D
+  | ProceduralTexture
+  | HTMLCanvasElement
+  | HTMLImageElement
+  | ImageBitmap
+  | Shape
+  | null;
 
 export interface ShapeOptions extends NodeOptions {
   /** Composite blend mode used when drawing this shape. @default "normal" */
@@ -36,9 +56,11 @@ export interface ShapeOptions extends NodeOptions {
   fillTexture?: SurfaceTextureInput;
   /** Optional UV repeat tiling `[rx, ry]` for `fillTexture`. @default [1, 1] */
   fillTextureRepeat?: [number, number];
-  /** Optional mask shape whose alpha clips this shape via WebGL2 FBO masking. */
-  mask?: Shape | null;
-  /** When `true`, cuts a hole using the mask shape instead of clipping inside it. @default false */
+  /** Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking. */
+  mask?: MaskInput;
+  /** Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures). */
+  maskChannel?: MaskChannel;
+  /** When `true`, cuts a hole using the mask instead of clipping inside it. @default false */
   invertMask?: boolean;
   /**
    * Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
@@ -62,9 +84,9 @@ export interface ShapeOptions extends NodeOptions {
   material?: Material | null;
   /**
    * Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`,
-   * or reactive getter `() => Color.lerp(...)`.
+   * a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
    */
-  fill?: SignalProp<FillInput>;
+  fill?: SignalProp<FillInput> | ProceduralTexture | Texture2D;
   /** Border / outline color or reactive getter `() => ...`. */
   stroke?: SignalProp<SolidColorInput>;
   /** Outline stroke width in pixels. @default 0 */
@@ -84,9 +106,11 @@ export abstract class Shape extends Node {
   declare readonly children: Shape[];
   /** Composite blend mode used when drawing this shape. */
   blendMode: BlendMode;
-  /** Optional mask shape clipping this shape via WebGL2 alpha masking. */
-  mask: Shape | null;
-  /** Invert the mask alpha so the mask cuts a hole out of this shape. */
+  /** Optional mask texture or shape clipping this shape via WebGL2 masking. */
+  mask: MaskInput;
+  /** Optional override for which mask channel is sampled (`"alpha" | "luma" | "red"`). */
+  maskChannel: MaskChannel | undefined;
+  /** Invert the mask so it cuts a hole out of this shape. */
   invertMask: boolean;
   /** Optional custom GLSL fragment shader applied to this shape. */
   shaders: ShaderInput;
@@ -107,23 +131,96 @@ export abstract class Shape extends Node {
    * `shape.fx.glitch(0.5, 0.3)`). Applied ONLY to this shape, not the entire scene.
    */
   readonly fx = new PostProcess();
+  private _animate: ShapeAnimateAPI | null = null;
+  private static _animateFactory: ((shape: Shape) => ShapeAnimateAPI) | null = null;
 
-  private _fill: SignalProp<FillInput>;
-  private _stroke: SignalProp<SolidColorInput>;
+  /** Registers the factory powering `shape.animate.*` (avoids circular import with `presets.ts`). */
+  static registerAnimateFactory(factory: (shape: Shape) => ShapeAnimateAPI): void {
+    Shape._animateFactory = factory;
+  }
+
+  /**
+   * Built-in animation presets bound directly to this shape:
+   * - `yield* box.animate.fadeIn(0.5)`
+   * - `yield* box.animate.popIn(0.6)`
+   * - `yield* box.animate.slideIn("left", 120, 0.5)`
+   */
+  get animate(): ShapeAnimateAPI {
+    if (!this._animate) {
+      if (!Shape._animateFactory) {
+        throw new Error("Shape.animate presets are not initialized.");
+      }
+      this._animate = Shape._animateFactory(this);
+    }
+    return this._animate;
+  }
+
+  /**
+   * Animatable fill color/gradient signal:
+   * - `shape.fill()` reads
+   * - `shape.fill("#38bdf8")` sets immediately
+   * - `yield* shape.fill("#38bdf8", 0.5, ease)` tweens smoothly
+   */
+  readonly fill: CallableSignal<FillInput, this>;
+  /**
+   * Animatable stroke color signal:
+   * - `shape.stroke()` reads
+   * - `shape.stroke("#ffffff")` sets immediately
+   * - `yield* shape.stroke("#ffffff", 0.5, ease)` tweens smoothly
+   */
+  readonly stroke: CallableSignal<SolidColorInput, this>;
+  private reactiveFill: (() => FillInput) | null = null;
+  private reactiveStroke: (() => SolidColorInput) | null = null;
   lineWidth: number;
 
   constructor(options: ShapeOptions = {}) {
     super(options);
-    this._fill = options.fill ?? Color.rgba(1, 1, 1, 1);
-    this._stroke = options.stroke ?? Color.rgba(0, 0, 0, 0);
+    const optFill = options.fill;
+    let initialFill: FillInput;
+    if (optFill instanceof ProceduralTexture || optFill instanceof Texture2D) {
+      initialFill = Color.rgba(1, 1, 1, 1);
+      this.fillTexture = optFill;
+    } else if (typeof optFill === "function") {
+      this.reactiveFill = optFill as () => FillInput;
+      initialFill = this.reactiveFill();
+      this.fillTexture = options.fillTexture ?? null;
+    } else {
+      initialFill = optFill ?? Color.rgba(1, 1, 1, 1);
+      this.fillTexture = options.fillTexture ?? null;
+    }
+
+    let initialStroke: SolidColorInput;
+    if (typeof options.stroke === "function") {
+      this.reactiveStroke = options.stroke as () => SolidColorInput;
+      initialStroke = this.reactiveStroke();
+    } else {
+      initialStroke = options.stroke ?? Color.rgba(0, 0, 0, 0);
+    }
+
+    this.fill = new Signal<FillInput>(initialFill, (a, b, t) => {
+      const aSolid =
+        typeof a === "object" && a !== null && "stops" in a
+          ? Color.rgba(1, 1, 1, 1)
+          : (a as SolidColorInput);
+      const bSolid =
+        typeof b === "object" && b !== null && "stops" in b
+          ? Color.rgba(1, 1, 1, 1)
+          : (b as SolidColorInput);
+      return Color.lerp(aSolid, bSolid, t);
+    }).accessor(this);
+
+    this.stroke = new Signal<SolidColorInput>(initialStroke, (a, b, t) =>
+      Color.lerp(a, b, t),
+    ).accessor(this);
+
     this.lineWidth = options.lineWidth ?? 0;
     this.blendMode = options.composite ?? options.blendMode ?? "normal";
     this.mask = options.mask ?? null;
+    this.maskChannel = options.maskChannel;
     this.invertMask = options.invertMask ?? false;
     this.shaders = options.shaders ?? null;
     this.viewMode = options.viewMode ?? null;
     this.material = options.material ?? null;
-    this.fillTexture = options.fillTexture ?? null;
     this.fillTextureRepeat = options.fillTextureRepeat ?? [1, 1];
   }
 
@@ -152,6 +249,20 @@ export abstract class Shape extends Node {
     if (!src) {
       gl.bindTexture(gl.TEXTURE_2D, null);
       return false;
+    }
+    if (src instanceof ProceduralTexture) {
+      const tex = src.render(ctx, src.speed() !== 0 ? performance.now() / 1000 : 0);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      if (!tex) {
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return false;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      return true;
+    }
+    if (src instanceof Texture2D) {
+      gl.bindTexture(gl.TEXTURE_2D, src.handle);
+      return true;
     }
     if (
       !this._surfaceTex ||
@@ -184,24 +295,14 @@ export abstract class Shape extends Node {
     return true;
   }
 
-  get fill(): FillInput {
-    return typeof this._fill === "function" ? this._fill() : this._fill;
-  }
-
-  set fill(value: SignalProp<FillInput>) {
-    this._fill = value;
-  }
-
-  get stroke(): SolidColorInput {
-    return typeof this._stroke === "function" ? this._stroke() : this._stroke;
-  }
-
-  set stroke(value: SignalProp<SolidColorInput>) {
-    this._stroke = value;
+  override syncReactiveProps(): void {
+    super.syncReactiveProps();
+    if (this.reactiveFill) this.fill(this.reactiveFill());
+    if (this.reactiveStroke) this.stroke(this.reactiveStroke());
   }
 
   /** Whether this shape can write to the depth buffer in the opaque pass. */
-  isOpaque(_worldOpacity = this.opacity): boolean {
+  isOpaque(_worldOpacity = this.opacity()): boolean {
     void _worldOpacity;
     return false;
   }
@@ -245,7 +346,91 @@ export abstract class Shape extends Node {
     return { x: this.position.x() + hw * Math.abs(this.scale.x()), y: this.position.y() };
   }
 
-  /** Smoothly tweens position `(x, y, z)` to the given coordinates. */
+  private _anchor(dxSign: number, dySign: number) {
+    const evalPos = (): [number, number] => {
+      const [hw, hh] = this.getHalfSize();
+      return [
+        this.position.x() + dxSign * hw * Math.abs(this.scale.x()),
+        this.position.y() + dySign * hh * Math.abs(this.scale.y()),
+      ];
+    };
+    const moveEdgeTo = (pt: [number, number]) => {
+      const [hw, hh] = this.getHalfSize();
+      this.position.set(
+        pt[0] - dxSign * hw * Math.abs(this.scale.x()),
+        pt[1] - dySign * hh * Math.abs(this.scale.y()),
+        this.position.z(),
+      );
+    };
+    let reactiveGetter: (() => [number, number]) | null = null;
+    const fn = ((val?: [number, number] | (() => [number, number])) => {
+      if (val === undefined) return reactiveGetter ? reactiveGetter() : evalPos();
+      if (typeof val === "function") {
+        reactiveGetter = val;
+        moveEdgeTo(val());
+      } else {
+        reactiveGetter = null;
+        moveEdgeTo(val);
+      }
+      return fn;
+    }) as {
+      (): [number, number];
+      (value: [number, number]): typeof fn;
+      (getter: () => [number, number]): typeof fn;
+      readonly x: number;
+      readonly y: number;
+      readonly 0: number;
+      readonly 1: number;
+    };
+    Object.defineProperties(fn, {
+      x: { get: () => evalPos()[0], enumerable: true },
+      y: { get: () => evalPos()[1], enumerable: true },
+      0: { get: () => evalPos()[0], enumerable: true },
+      1: { get: () => evalPos()[1], enumerable: true },
+    });
+    return fn;
+  }
+
+  private _anchors?: {
+    Center: ReturnType<Shape["_anchor"]>;
+    Top: ReturnType<Shape["_anchor"]>;
+    Bottom: ReturnType<Shape["_anchor"]>;
+    Left: ReturnType<Shape["_anchor"]>;
+    Right: ReturnType<Shape["_anchor"]>;
+    TopLeft: ReturnType<Shape["_anchor"]>;
+    TopRight: ReturnType<Shape["_anchor"]>;
+    BottomLeft: ReturnType<Shape["_anchor"]>;
+    BottomRight: ReturnType<Shape["_anchor"]>;
+  };
+
+  private getAnchors() {
+    if (!this._anchors) {
+      this._anchors = {
+        Center: this._anchor(0, 0),
+        Top: this._anchor(0, 1),
+        Bottom: this._anchor(0, -1),
+        Left: this._anchor(-1, 0),
+        Right: this._anchor(1, 0),
+        TopLeft: this._anchor(-1, 1),
+        TopRight: this._anchor(1, 1),
+        BottomLeft: this._anchor(-1, -1),
+        BottomRight: this._anchor(1, -1),
+      };
+    }
+    return this._anchors;
+  }
+
+  get Center() { return this.getAnchors().Center; }
+  get Top() { return this.getAnchors().Top; }
+  get Bottom() { return this.getAnchors().Bottom; }
+  get Left() { return this.getAnchors().Left; }
+  get Right() { return this.getAnchors().Right; }
+  get TopLeft() { return this.getAnchors().TopLeft; }
+  get TopRight() { return this.getAnchors().TopRight; }
+  get BottomLeft() { return this.getAnchors().BottomLeft; }
+  get BottomRight() { return this.getAnchors().BottomRight; }
+
+  /** @deprecated Use `yield* shape.position([x, y, z], duration, ease)` instead. */
   *moveTo(
     x: number,
     y: number,
@@ -265,7 +450,7 @@ export abstract class Shape extends Node {
     this.position.set(x, y, z);
   }
 
-  /** Smoothly tweens rotation in degrees (a single number targets Z; a tuple targets `[x, y, z]`). */
+  /** @deprecated Use `yield* shape.rotation.z(angle, duration, ease)` or `yield* shape.rotation([x, y, z], duration, ease)` instead. */
   *rotateTo(
     target: number | [number, number, number],
     duration = 0.5,
@@ -286,7 +471,7 @@ export abstract class Shape extends Node {
     this.rotation.set(rx1, ry1, rz1);
   }
 
-  /** Smoothly tweens uniform scale `(scale.x, scale.y, scale.z)` to `target`. */
+  /** @deprecated Use `yield* shape.scale([target, target, target], duration, ease)` instead. */
   *scaleTo(
     target: number,
     duration = 0.5,
@@ -304,68 +489,44 @@ export abstract class Shape extends Node {
     this.scale.set(target, target, target);
   }
 
-  /** Smoothly tweens solid `stroke` color to `target` using `Color.lerp()`. */
+  /** @deprecated Use `yield* shape.stroke(target, duration, ease)` instead. */
   *strokeTo(
     target: SolidColorInput,
     duration = 0.6,
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
-    const from = this.stroke;
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.stroke = Color.lerp(from, target, p);
-      elapsed += yield;
-    }
-    this.stroke = target;
+    yield* this.stroke(target, duration, ease);
   }
 
-  /** Smoothly tweens solid `fill` color to `target` using `Color.lerp()`. */
+  /** @deprecated Use `yield* shape.fill(target, duration, ease)` instead. */
   *fillTo(
     target: SolidColorInput,
     duration = 0.6,
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
-    const from =
-      typeof this.fill === "object" && this.fill !== null && "stops" in this.fill
-        ? Color.rgba(1, 1, 1, 1)
-        : (this.fill as SolidColorInput);
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.fill = Color.lerp(from, target, p);
-      elapsed += yield;
-    }
-    this.fill = target;
+    yield* this.fill(target, duration, ease);
   }
 
-  /** Smoothly tweens `opacity` to `target`. */
+  /** @deprecated Use `yield* shape.opacity(target, duration, ease)` instead. */
   *opacityTo(
     target: number,
     duration = 0.5,
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
-    const from = this.opacity;
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.opacity = lerp(from, target, p);
-      elapsed += yield;
-    }
-    this.opacity = target;
+    yield* this.opacity(target, duration, ease);
   }
 
   /** Deterministic opacity flicker (great for neon signs, holograms, glitches). */
   *flicker(intensity = 0.55, frequency = 18, seed = 1337, duration = 1.2): ThreadGenerator {
-    const baseOp = this.opacity;
+    const baseOp = this.opacity();
     let elapsed = 0;
     while (elapsed < duration) {
       const pulse = Math.sin(elapsed * frequency * Math.PI * 2 + seed) * 0.5 + 0.5;
       const dip = pulse > 0.65 ? intensity : 0;
-      this.opacity = clamp01(baseOp * (1 - dip));
+      this.opacity(clamp01(baseOp * (1 - dip)));
       elapsed += yield;
     }
-    this.opacity = baseOp;
+    this.opacity(baseOp);
   }
 
   /** Smoothly cycles this shape's hue using `this.fx.hue`. */
@@ -390,7 +551,7 @@ export abstract class Shape extends Node {
 
   /** GPU noise-threshold dissolve reveal (`1 -> 0`) using `this.fx.dissolve`. */
   *dissolveIn(duration = 0.8, ease: EasingFn = Easing.easeOutCubic): ThreadGenerator {
-    this.opacity = 1;
+    this.opacity(1);
     let elapsed = 0;
     while (elapsed < duration) {
       const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
@@ -414,17 +575,17 @@ export abstract class Shape extends Node {
   /** Smooth vertical/horizontal reveal combining slide + fade. */
   *reveal(distance = 48, duration = 0.65, ease: EasingFn = Easing.easeOutCubic): ThreadGenerator {
     const targetY = this.position.y();
-    this.opacity = 0;
+    this.opacity(0);
     this.position.y(targetY - distance);
     let elapsed = 0;
     while (elapsed < duration) {
       const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
       this.position.y(lerp(targetY - distance, targetY, p));
-      this.opacity = clamp01(p * 1.4);
+      this.opacity(clamp01(p * 1.4));
       elapsed += yield;
     }
     this.position.y(targetY);
-    this.opacity = 1;
+    this.opacity(1);
   }
 
   /** Smooth horizontal scale wipe reveal/hide. */

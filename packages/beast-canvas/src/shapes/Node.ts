@@ -1,5 +1,7 @@
-import { SignalProp } from "../animation/signal";
+import { followPath, FollowPathOptions } from "../animation/motion";
+import { createNumberSignal, NumberSignal, SignalProp, Vec3Input } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
+import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
 import { Transform } from "../core/Transform";
 import type { Constraint } from "../procedural/constraints";
@@ -8,6 +10,9 @@ import { EvaluationContext, seededNoise2D } from "../procedural/state";
 export interface NodeOptions {
   /** Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs. */
   name?: string;
+  /** Optional Motion Canvas-style reference (`createRef<T>()`) populated automatically on construction. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ref?: (value: any) => unknown;
   /** World/local X coordinate (px) or reactive getter `() => ...`. @default 0 */
   x?: SignalProp<number>;
   /** World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. @default 0 */
@@ -22,10 +27,10 @@ export interface NodeOptions {
   rotationZ?: number;
   /** Shorthand alias for `rotationZ` in degrees. @default 0 */
   rotation?: number;
-  /** Uniform scale multiplier or 3D `Vector3`. @default 1 */
-  scale?: number | Vector3;
-  /** Local pivot `Vector3` around which rotation and scaling occur. @default (0, 0, 0) */
-  pivot?: Vector3;
+  /** Uniform scale multiplier, `[sx, sy?, sz?]`, or 3D `Vector3`. @default 1 */
+  scale?: Vec3Input | Vector3;
+  /** Local pivot (`[px, py?, pz?]`, uniform `number`, or `Vector3`) around which rotation and scaling occur. @default (0, 0, 0) */
+  pivot?: Vec3Input | Vector3;
   /** Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. @default 1 */
   opacity?: SignalProp<number>;
   /** Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). @default true */
@@ -49,17 +54,24 @@ export class Node extends Transform {
   parent: Node | null = null;
   /** Child nodes inheriting this node's transform and opacity. */
   readonly children: Node[] = [];
-  private _opacity: SignalProp<number>;
+  /**
+   * Animatable opacity signal in `[0, 1]`:
+   * - `node.opacity()` reads
+   * - `node.opacity(0.5)` sets immediately
+   * - `yield* node.opacity(0, 0.5, ease)` tweens smoothly
+   */
+  readonly opacity: NumberSignal<this>;
   private _visible: SignalProp<boolean>;
   /** Draw order bias within the transparent pass (lower draws earlier, e.g. `-1` for floors). */
   renderOrder: number;
   /** Attached constraints evaluated automatically before rendering. */
   readonly constraints: Constraint[] = [];
 
-  /** Optional reactive getters for position axes (`x: () => ...`). */
+  /** Optional reactive getters for position axes (`x: () => ...`) and `opacity`. */
   protected reactiveX: (() => number) | null = null;
   protected reactiveY: (() => number) | null = null;
   protected reactiveZ: (() => number) | null = null;
+  protected reactiveOpacity: (() => number) | null = null;
 
   constructor(options: NodeOptions = {}) {
     super();
@@ -68,9 +80,9 @@ export class Node extends Transform {
     this.reactiveY = typeof options.y === "function" ? options.y : null;
     this.reactiveZ = typeof options.z === "function" ? options.z : null;
     this.position.set(
-      this.reactiveX ? this.reactiveX() : typeof options.x === "number" ? options.x : 0,
-      this.reactiveY ? this.reactiveY() : typeof options.y === "number" ? options.y : 0,
-      this.reactiveZ ? this.reactiveZ() : typeof options.z === "number" ? options.z : 0,
+      this.reactiveX ? 0 : typeof options.x === "number" ? options.x : 0,
+      this.reactiveY ? 0 : typeof options.y === "number" ? options.y : 0,
+      this.reactiveZ ? 0 : typeof options.z === "number" ? options.z : 0,
     );
     this.rotation.set(
       options.rotationX ?? 0,
@@ -78,27 +90,33 @@ export class Node extends Transform {
       options.rotationZ ?? options.rotation ?? 0,
     );
 
-    if (typeof options.scale === "number") {
-      this.scale.set(options.scale, options.scale, options.scale);
-    } else if (options.scale) {
-      this.scale.set(options.scale.x(), options.scale.y(), options.scale.z());
+    if (options.scale !== undefined) {
+      if (typeof options.scale === "number" || Array.isArray(options.scale)) {
+        this.scale(options.scale);
+      } else {
+        this.scale.set(options.scale.x(), options.scale.y(), options.scale.z());
+      }
     }
 
-    if (options.pivot) {
-      this.pivot.set(options.pivot.x(), options.pivot.y(), options.pivot.z());
+    if (options.pivot !== undefined) {
+      if (typeof options.pivot === "number" || Array.isArray(options.pivot)) {
+        this.pivot(options.pivot);
+      } else {
+        this.pivot.set(options.pivot.x(), options.pivot.y(), options.pivot.z());
+      }
     }
 
-    this._opacity = options.opacity ?? 1;
+    this.reactiveOpacity = typeof options.opacity === "function" ? options.opacity : null;
+    this.opacity = createNumberSignal<this>(
+      this.reactiveOpacity ? 1 : typeof options.opacity === "number" ? options.opacity : 1,
+      this,
+    );
     this._visible = options.visible ?? true;
     this.renderOrder = options.renderOrder ?? 0;
-  }
 
-  get opacity(): number {
-    return typeof this._opacity === "function" ? this._opacity() : this._opacity;
-  }
-
-  set opacity(value: SignalProp<number>) {
-    this._opacity = value;
+    if (options.ref) {
+      options.ref(this);
+    }
   }
 
   get visible(): boolean {
@@ -145,6 +163,7 @@ export class Node extends Transform {
     if (this.reactiveX) this.position.x(this.reactiveX());
     if (this.reactiveY) this.position.y(this.reactiveY());
     if (this.reactiveZ) this.position.z(this.reactiveZ());
+    if (this.reactiveOpacity) this.opacity(this.reactiveOpacity());
     this.evaluateConstraints();
   }
 
@@ -175,13 +194,61 @@ export class Node extends Transform {
     }
   }
 
+  /** Computes the full local-to-world 4x4 matrix by walking up `this.parent`. */
+  getWorldMatrix(): Matrix4 {
+    const local = this.getMatrix();
+    if (!this.parent) return new Matrix4(local);
+    return this.parent.getWorldMatrix().multiply(local);
+  }
+
+  /**
+   * Reads or sets this node's world (absolute) `[x, y, z]` position in scene coordinates:
+   * - `node.worldPosition()` → `[x, y, z]`
+   * - `node.worldPosition([200, 100])` → moves the node to that exact world spot (adjusting local `position` if parented)
+   */
+  worldPosition(): [number, number, number];
+  worldPosition(target: Vec3Input): this;
+  worldPosition(target?: Vec3Input): [number, number, number] | this {
+    if (target === undefined) {
+      const e = this.getWorldMatrix().elements;
+      return [e[12], e[13], e[14]];
+    }
+    const cur = this.worldPosition();
+    const wx = typeof target === "number" ? target : target[0];
+    const wy = typeof target === "number" ? target : (target[1] ?? cur[1]);
+    const wz = typeof target === "number" ? target : (target[2] ?? cur[2]);
+    if (!this.parent) {
+      this.position.set(wx, wy, wz);
+    } else {
+      const [lx, ly, lz] = this.parent.worldToLocal([wx, wy, wz]);
+      this.position.set(lx, ly, lz);
+    }
+    return this;
+  }
+
+  /** Converts a point from this node's local space into scene world space. */
+  localToWorld(point: [number, number, number]): [number, number, number] {
+    const v = this.getWorldMatrix().multiplyVector3(
+      new Vector3(point[0], point[1], point[2]),
+    );
+    return [v.x(), v.y(), v.z()];
+  }
+
+  /** Converts a point from scene world space into this node's local space. */
+  worldToLocal(point: [number, number, number]): [number, number, number] {
+    const inv = new Matrix4().setInverseOf(this.getWorldMatrix());
+    const v = inv.multiplyVector3(new Vector3(point[0], point[1], point[2]));
+    return [v.x(), v.y(), v.z()];
+  }
+
   /** Immediately orients this node toward a `target` (`"2d"` Z-axis or `"3d"` yaw/pitch). */
   lookAt(target: Node, mode: "2d" | "3d" = "2d", angleOffset = 0): this {
     const dx = target.position.x() - this.position.x();
     const dy = target.position.y() - this.position.y();
     const dz = target.position.z() - this.position.z();
     if (mode === "2d") {
-      this.rotation.z((Math.atan2(dy, dx) * 180) / Math.PI + angleOffset);
+      // Negate atan2 because positive rotation.z is clockwise in +Y-up world space
+      this.rotation.z((-Math.atan2(dy, dx) * 180) / Math.PI + angleOffset);
     } else {
       const horiz = Math.hypot(dx, dz) || 1e-6;
       this.rotation.y((Math.atan2(dx, dz) * 180) / Math.PI + angleOffset);
@@ -285,6 +352,15 @@ export class Node extends Transform {
     this.rotation.z(baseRz);
   }
 
+  /** Smoothly animates this node along a `BezierCurve` or `Spline` (`yield* node.followPath(curve, 1.5, { orient: true })`). */
+  *followPath(
+    curve: Parameters<typeof followPath>[1],
+    duration = 1.5,
+    options: FollowPathOptions = {},
+  ): ThreadGenerator {
+    yield* followPath(this, curve, duration, options);
+  }
+
   /** Circular or elliptical orbit around `(centerX, centerY)`. */
   *orbit(
     radiusX = 160,
@@ -302,4 +378,25 @@ export class Node extends Transform {
       elapsed += yield;
     }
   }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type NodeConstructor<T extends Node = Node> = abstract new (...args: any[]) => T;
+
+/**
+ * Type guard and array filter helper for scene graph nodes (matching Motion Canvas `is()`):
+ * - Curried filter: `box.children.filter(is(Polygon)).map((p) => p.radius(10, 1))`
+ * - Direct guard:   `if (is(child, Polygon)) return child.radius(10, 1);`
+ */
+export function is<T extends Node>(ctor: NodeConstructor<T>): (node: unknown) => node is T;
+export function is<T extends Node>(node: unknown, ctor: NodeConstructor<T>): node is T;
+export function is<T extends Node>(
+  nodeOrCtor: unknown,
+  maybeCtor?: NodeConstructor<T>,
+): ((node: unknown) => node is T) | boolean {
+  if (maybeCtor !== undefined) {
+    return nodeOrCtor instanceof maybeCtor;
+  }
+  const ctor = nodeOrCtor as NodeConstructor<T>;
+  return (node: unknown): node is T => node instanceof ctor;
 }

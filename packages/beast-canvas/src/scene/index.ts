@@ -1,7 +1,9 @@
 export { Scene } from "./Scene";
 export {
+  createAnchorSignal,
   createSceneView,
   makeScene,
+  type AnchorSignal,
   type SceneDefinition,
   type SceneGeneratorFn,
   type SceneView,

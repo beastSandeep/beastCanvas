@@ -260,7 +260,7 @@ export class Code extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     this.ensureTexture(ctx);
     if (!this.tex) return;

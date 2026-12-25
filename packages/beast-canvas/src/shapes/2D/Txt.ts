@@ -305,8 +305,8 @@ export class Txt extends Shape {
         fontSize: this.fontSize,
         fontWeight: this.fontWeight,
         fontFamily: this.fontFamily,
-        fill: this.fill as SolidColorInput,
-        stroke: this.stroke,
+        fill: this.fill() as SolidColorInput,
+        stroke: this.stroke(),
         lineWidth: this.lineWidth,
         padding: 4,
       });
@@ -315,8 +315,8 @@ export class Txt extends Shape {
 
   private ensureTexture(ctx: GLContext): void {
     const str = this.text;
-    const cssFill = colorToCSS(this.fill as SolidColorInput);
-    const cssStroke = this.lineWidth > 0 ? colorToCSS(this.stroke) : "";
+    const cssFill = colorToCSS(this.fill() as SolidColorInput);
+    const cssStroke = this.lineWidth > 0 ? colorToCSS(this.stroke()) : "";
     const fillOp = Math.max(0, Math.min(1, this.fillOpacity));
     const strokeProg = Math.max(0, Math.min(1, this.strokeProgress));
     const writeProg = Math.max(0, Math.min(1, this.writeProgress));
@@ -470,7 +470,7 @@ export class Txt extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     this.ensureTexture(ctx);
     if (!this.tex) return;
@@ -511,8 +511,8 @@ export class Txt extends Shape {
     if (this.lineWidth <= 0) {
       this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
     }
-    const prevOpacity = this.opacity;
-    this.opacity = 1;
+    const prevOpacity = this.opacity();
+    this.opacity(prevOpacity || 1);
     this.writeProgress = 0;
     let elapsed = 0;
     while (elapsed < duration) {
@@ -522,7 +522,7 @@ export class Txt extends Shape {
     this.writeProgress = 1;
     this.fillOpacity = 1;
     this.strokeProgress = 1;
-    this.opacity = prevOpacity === 0 ? 1 : prevOpacity;
+    this.opacity(prevOpacity || 1);
   }
 
   /** Fluent reverse Manim-style erase animation right on the `Txt` instance. */
@@ -536,7 +536,7 @@ export class Txt extends Shape {
       elapsed += yield;
     }
     this.writeProgress = 0;
-    this.opacity = 0;
+    this.opacity(0);
   }
 
   /** Fluent character-by-character typewriter reveal directly on `Txt`. */

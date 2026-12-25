@@ -3,10 +3,12 @@ import { Color, SolidColorInput } from "../core/Color";
 import { Framebuffer } from "../core/Framebuffer";
 import { GLContext } from "../core/GLContext";
 import { Matrix4 } from "../core/math/Matrix";
+import { Texture2D } from "../core/Texture2D";
 import { Scene } from "../scene/Scene";
 import { Group } from "../shapes/Group";
 import { Light } from "../shapes/Light";
 import { Shape } from "../shapes/Shape";
+import { ProceduralTexture } from "../textures/ProceduralTexture";
 import { Camera } from "./Camera";
 import { runCustomShader } from "./CustomShader";
 import { createStudioEnvironmentTexture, disposeEnvironment, setActiveEnvironment } from "./Environment";
@@ -86,6 +88,7 @@ export class Renderer {
   private shapeFbo: Framebuffer | null = null;
   private maskFbo: Framebuffer | null = null;
   private bgCopyFbo: Framebuffer | null = null;
+  private domMaskTextures = new WeakMap<object, Texture2D>();
 
   constructor(
     private ctx: GLContext,
@@ -212,7 +215,12 @@ export class Renderer {
       }
       if (this.alphaBlend) {
         gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          gl.ONE_MINUS_SRC_ALPHA,
+          gl.ONE,
+          gl.ONE_MINUS_SRC_ALPHA,
+        );
       } else {
         gl.disable(gl.BLEND);
       }
@@ -249,7 +257,7 @@ export class Renderer {
           height: this.ctx.height,
         });
       }
-      const worldOpacity = parentOpacity * shape.opacity;
+      const worldOpacity = parentOpacity * shape.opacity();
       const isVisible = shape.visible && worldOpacity > 0;
       this.debug.recordShape(isVisible);
       if (!isVisible) return;
@@ -287,7 +295,7 @@ export class Renderer {
       if (lightCount >= MAX_SCENE_LIGHTS) break;
       if (item.shape instanceof Light) {
         const me = item.worldMatrix.elements;
-        const c = Color.toRGBA(item.shape.fill as SolidColorInput);
+        const c = Color.toRGBA(item.shape.fill() as SolidColorInput);
         const lx = me[12], ly = me[13], lz = me[14];
         const kindNum = item.shape.kind === "directional" ? 2 : item.shape.kind === "spot" ? 1 : 0;
         const dRaw = item.shape.direction;
@@ -391,7 +399,7 @@ export class Renderer {
       gl.enable(gl.BLEND);
       if (mode === "add") {
         gl.blendEquation(gl.FUNC_ADD);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       } else if (mode === "multiply") {
         gl.blendEquation(gl.FUNC_ADD);
         gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
@@ -424,7 +432,12 @@ export class Renderer {
         gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
       } else {
         gl.blendEquation(gl.FUNC_ADD);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          gl.ONE_MINUS_SRC_ALPHA,
+          gl.ONE,
+          gl.ONE_MINUS_SRC_ALPHA,
+        );
       }
     };
 
@@ -486,10 +499,10 @@ export class Renderer {
           if (!this.shapeFbo) {
             this.shapeFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
           }
-          if (!this.maskFbo) {
-            this.maskFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
-          }
-          if (this.shapeFbo.resize(pw, ph, 0) && this.maskFbo.resize(pw, ph, 0)) {
+          if (this.shapeFbo.resize(pw, ph, 0)) {
+            const maskInput = item.shape.mask!;
+            const isShapeMask = maskInput instanceof Shape;
+
             // 1. Render content shape into shapeFbo
             this.shapeFbo.bind();
             gl.viewport(0, 0, pw, ph);
@@ -500,30 +513,69 @@ export class Renderer {
             item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
             this.debug.recordDrawCall();
 
-            // 2. Render mask shape into maskFbo
-            const maskShape = item.shape.mask!;
-            maskShape.syncReactiveProps();
-            this.maskFbo.bind();
-            gl.viewport(0, 0, pw, ph);
-            gl.clearColor(0, 0, 0, 0);
-            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-            applyPipelineState();
-            maskShape.draw(this.ctx, maskShape.getMatrix(), viewProj, maskShape.opacity);
-            this.debug.recordDrawCall();
+            // 2. Resolve mask texture (direct bind for textures, maskFbo render for Shape masks)
+            let maskTex: WebGLTexture | null = null;
+            if (maskInput instanceof ProceduralTexture) {
+              maskTex = maskInput.render(this.ctx, timeSeconds);
+            } else if (maskInput instanceof Texture2D) {
+              maskTex = maskInput.handle;
+            } else if (isShapeMask) {
+              if (!this.maskFbo) {
+                this.maskFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+              }
+              if (this.maskFbo.resize(pw, ph, 0)) {
+                this.maskFbo.bind();
+                gl.viewport(0, 0, pw, ph);
+                gl.clearColor(0, 0, 0, 0);
+                gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+                applyPipelineState();
+                const drawMaskTree = (node: Shape, parentWorld: Matrix4 | null, parentOp: number) => {
+                  node.syncReactiveProps();
+                  const op = parentOp * node.opacity();
+                  if (!node.visible || op <= 0) return;
+                  const world = parentWorld
+                    ? new Matrix4(parentWorld).multiply(node.getMatrix())
+                    : new Matrix4(node.getMatrix());
+                  if (!(node instanceof Group)) {
+                    node.draw(this.ctx, world, viewProj, op);
+                    this.debug.recordDrawCall();
+                  }
+                  for (const child of node.children) {
+                    if (child instanceof Shape) drawMaskTree(child, world, op);
+                  }
+                };
+                const parentWorld = maskInput.parent ? maskInput.parent.getWorldMatrix() : null;
+                drawMaskTree(maskInput, parentWorld, 1);
+                maskTex = this.maskFbo.texture;
+              }
+            } else {
+              let cached = this.domMaskTextures.get(maskInput);
+              if (!cached) {
+                cached = new Texture2D(this.ctx, { source: maskInput, flipY: true, wrapS: "clamp", wrapT: "clamp" });
+                this.domMaskTextures.set(maskInput, cached);
+              }
+              maskTex = cached.handle;
+            }
 
             // 3. Composite masked content onto activeMainFbo with blendMode
             if (activeMainFbo) activeMainFbo.bind();
             else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-            applyBlendMode(item.shape.blendMode);
-            PostProcess.compositeMasked(
-              this.ctx,
-              this.shapeFbo.texture!,
-              this.maskFbo.texture!,
-              pw,
-              ph,
-              item.shape.invertMask,
-            );
-            applyBlendMode("normal");
+
+            if (maskTex) {
+              const maskChannel = item.shape.maskChannel ?? (isShapeMask ? "alpha" : "luma");
+              applyBlendMode(item.shape.blendMode);
+              PostProcess.compositeMasked(
+                this.ctx,
+                this.shapeFbo.texture!,
+                maskTex,
+                pw,
+                ph,
+                item.shape.invertMask,
+                maskChannel,
+                item.shape.blendMode !== "normal",
+              );
+              applyBlendMode("normal");
+            }
             applyPipelineState();
             gl.depthMask(!item.opaque ? false : true);
             this.debug.checkGLError(gl, `${item.shape.name} mask`);

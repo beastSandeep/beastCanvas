@@ -3,6 +3,9 @@ import { Color, RGBA } from "./types";
 export function parseColor(input: Color): RGBA {
   if (typeof input === "string") {
     const trimmed = input.trim();
+    if (trimmed.toLowerCase() === "transparent") {
+      return [0, 0, 0, 0];
+    }
     const rgbMatch = trimmed.match(
       /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i,
     );

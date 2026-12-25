@@ -1,0 +1,130 @@
+BEAST CANVAS - PENDING DOCS CHANGES (PLAIN TEXT LOG)
+=====================================================
+Updated: 2026-12-25 (APPLIED to docs-pug/ and rebuilt cleanly)
+Purpose: Track all user-side API changes so docs-pug/ can be updated in one batch at the end.
+
+1. SIGNALS (Callable scalar & vector signals)
+   - Scalar signals (createSignal / NumberSignal):
+       signal()                   -> read current value
+       signal(3)                  -> set value immediately
+       yield* signal(2, 0.3)      -> tween over 0.3s (chainable with .to() and .wait())
+   - SignalVector3 (position, rotation, scale, pivot):
+       group.position()                        -> [x, y, z]
+       group.position([100])                   -> set x=100 (y, z unchanged)
+       group.position([100, 100])              -> set x, y (z unchanged)
+       group.position([100, 100, 100])         -> set x, y, z
+       yield* group.position([100, 100], 0.8)  -> tween provided axes (optional y/z)
+       yield* group.position.x(100, 0.8)       -> single-axis tween
+       box.scale(2)                            -> uniform scale (sets x=2, y=2, z=2)
+       yield* box.scale(2, 0.8, ease)          -> uniform scale tween
+       group.position.save() / .restore(dur?)  -> save/restore stack
+   - Callable appearance signals on Node / Shape:
+       node.opacity() / node.opacity(0.5) / yield* node.opacity(0, 0.5, ease)
+       shape.fill() / shape.fill("#38bdf8") / yield* shape.fill("#38bdf8", 0.5, ease)
+       shape.stroke() / shape.stroke("#fff") / yield* shape.stroke("#fff", 0.5, ease)
+       (Reactive getter options still supported: opacity: () => ..., fill: () => ..., stroke: () => ...)
+   - Spline.wave() signals:
+       wave.phase() / wave.phase(rad) / yield* wave.phase(rad, dur, ease)
+       wave.amplitude() / wave.frequency()
+   - LensFlare signals:
+       flare.intensity() / flare.intensity(val, dur, ease)
+       flare.radius() / flare.radius(val, dur, ease)
+   - Shape geometry & corner rounding signals:
+       Rect:     width(), height(), radius()
+       Circle:   radius()
+       Triangle: width(), height(), radius() (NEW SDF rounded corners on Triangle!)
+       Polygon:  radius() (alias: cornerRadius; auto-dirties on change)
+
+2. TRANSFORM & ROTATION
+   - Pivot independence:
+       Transform matrix is now: T(position) * T(pivot) * Rz * Ry * Rx * S(scale) * T(-pivot)
+       Changing pivot no longer translates the object; pivot only sets the origin for rotation & scale.
+   - Clockwise rotation:
+       Positive rotation.z degrees now rotate CLOCKWISE (matches CSS, SVG, Canvas 2D, Motion Canvas).
+
+3. NODE & GROUP ERGONOMICS
+   - Node.ts: Deferred reactive getter evaluation (x, y, z, opacity) out of the constructor into syncReactiveProps() so self-referencing getters like `const rect = new Rect({ y: () => -50 + rect.height() * 0.5 })` never hit a TDZ ReferenceError.
+   - Easing (easing.ts): Added easeIn, easeOut, easeInOut aliases plus easeInSine, easeOutSine, easeInOutSine, easeInBack, easeInQuint, easeInCirc, easeInElastic (with exact analytical derivatives).
+       Now accept Vec3Input tuples ([x], [x, y], [x, y, z]), uniform numbers, or Vector3.
+       Example: new Polygon({ pivot: [100, 100] }), new Rect({ scale: [2, 1] }).
+   - NodeOptions.ref:
+       const myRect = createRef<Rect>();
+       new Rect({ ref: myRect });
+       myRect(); // Rect instance
+       Works on all Nodes, Shapes, Groups, Lights, and Mesh3D.
+   - GroupOptions.children:
+       new Group({ children: [childA, childB] });
+   - Deprecated helpers (use callable signals instead):
+       moveTo()    -> position([x, y, z], duration, ease)
+       rotateTo()  -> rotation.z(angle, duration, ease) or rotation([x, y, z], duration, ease)
+       scaleTo()   -> scale(target, duration, ease) or scale([sx, sy, sz], duration, ease)
+       opacityTo() -> opacity(target, duration, ease)
+       fillTo()    -> fill(target, duration, ease)
+       strokeTo()  -> stroke(target, duration, ease)
+   - Type guard / filter helper is():
+       Curried: box.children.filter(is(Polygon)).map((p) => p.radius(10, 1))
+       Direct:  if (is(child, Polygon)) return child.radius(10, 1)
+       all() & any() now safely ignore undefined / null / false entries.
+   - Flow helper delay(seconds, task):
+       yield* all(
+         circle.position([0, 0], 0.5, Easing.easeOutBack),
+         delay(0.2, rect.height(100, 0.5, Easing.easeInExpo)),
+       );
+
+4. BOUND ANIMATION PRESETS (shape.animate.*)
+   - Every Shape exposes all 23 presets via shape.animate.* (zero extra imports):
+       fadeIn, fadeOut, popIn, popOut, pulse, slideIn, slideOut, bounce, shake,
+       spin, flipIn, flipOut, zoomIn, zoomOut, revealUp, revealDown, elasticPop,
+       floatLoop, orbit, blurIn, glitchIn, drawBorderThenFill, indicate
+   - Example:
+       yield* box.animate.fadeIn(0.5);
+       yield* box.animate.popIn(0.6);
+
+5. LOCAL VS. WORLD POSITIONING (on Node)
+   - node.getWorldMatrix()             -> full local-to-world Matrix4
+   - node.worldPosition()              -> [x, y, z] in scene world coordinates
+   - node.worldPosition([x, y, z])     -> moves node to exact world spot (adjusting local position if parented)
+   - node.localToWorld([x, y, z])      -> convert local point -> world point
+   - node.worldToLocal([x, y, z])      -> convert world point -> local point
+
+6. VIEWPORT & SHAPE ANCHORS (AnchorSignal)
+   - SceneView anchors (resolution-aware from scene.width / scene.height):
+       view.Center, view.Top, view.Bottom, view.Left, view.Right,
+       view.TopLeft, view.TopRight, view.BottomLeft, view.BottomRight
+   - Usage:
+       view.Right.x / view.Top.y       -> static numeric read
+       view.Center()                   -> dynamic [x, y] read
+       view.Center([10, 20])           -> set static value
+       view.Center(() => mySignal())   -> bind reactive getter
+   - Matching Shape anchors:
+       box.Center, box.Top, box.Bottom, box.Left, box.Right,
+       box.TopLeft, box.TopRight, box.BottomLeft, box.BottomRight
+       Setting box.Right([300, 0]) moves box so its RIGHT edge sits at [300, 0].
+       box.Right(() => other.Left()) binds reactively.
+
+7. PATH FOLLOWING
+   - followPath() accepts both BezierCurve and Spline.
+   - Available directly on every Node:
+       yield* pointer.followPath(curve, 1.5, { orient: true });
+   - Updated followPath() and Node.lookAt() 2D angles to negate atan2 for clockwise positive rotation.z, and added degenerate tangent fallback at t=0/t=1 when p1===p0 or p2===p3.
+
+8. STUDIO & VITE PLUGIN FIXES
+   - vite-plugin.ts: GET /__beast_meta returns 200 OK with null (no 404 console error when .meta doesn't exist yet).
+   - Studio.ts: Scene Graph auto-refreshes when nodes are added/removed dynamically during timeline scrubbing/playback.
+   - Studio.ts: Scene Graph shows hover tooltips (name (Type)), truncates cleanly, and hides redundant duplicate type tags.
+   - Studio.ts: replaceScene() (HMR) now re-runs recomputeTimeline(), renderRulerTicks(), drawAudioWaveform(), refreshSceneClipsAndEvents(), clamps range/playhead, and updates timeline UI so edited animation durations immediately update the timeline.
+   - PathBuilder.ts + Studio.ts: Added Adobe Pen Tool-inspired interactive Path Builder modal inside the Object Generator tab (smooth/corner anchors, Alt to break handles, live curve preview, snap-to-grid, undo Ctrl+Z, fill/stroke/width/closed controls, one-click Add SvgPath to Scene, Copy SvgPath Code, and Copy SVG d String).
+   - Studio.ts: Syncs scene.width / scene.height to Studio resolution before creating SceneView.
+   - Renderer.ts / Spline.ts / LensFlare.ts / Polygon.ts: Fixed blendFuncSeparate for destination alpha preservation.
+   - Polygon.ts: Default resolution bumped 1.5 -> 2.5 (max 4), auto-marks dirty when fill()/stroke()/lineWidth/radius changes.
+   - Polygon.ts: Straight-edge solid polygons (radius <= 0.1 and no stroke) now render directly via WebGL ear-clipped gl.TRIANGLES (zero bitmap seam/crease at any zoom level).
+   - SvgPath.ts: Raised default resolution 2 -> 3, max texture cap 2048 -> 4096, added scale-aware oversampling from model matrix, and enabled WebGL2 mipmaps (LINEAR_MIPMAP_LINEAR) to eliminate pixelated/jagged edges at all scales.
+   - SvgPath.ts: Fixed black fringe/halo around scaled-down paths by uploading textures with premultiplied alpha for correct mipmap filtering, un-premultiplying in the fragment shader, and skipping stroke when stroke alpha is 0.
+   - Renderer.ts: Fixed boolean/mask rendering (intersect & subtract) to use full world matrices and recursively draw Group children into maskFbo — previously using a Group as a mask rendered nothing and made the masked shape disappear.
+   - PostProcess.ts: Un-premultiplied shapeFbo RGB inside MASK_FRAG and COMPOSITE_FRAG (uPreserveAlpha) to eliminate the 1px dark gray/black outline around every masked/boolean/fx Rect, Circle, Triangle, and SvgPath.
+   - Spline.ts: Default fill is transparent so stroke-only splines render cleanly.
+
+9. DOCS STRUCTURE (docs-pug/)
+   - Motion Canvas-style per-symbol API pages: /api/<module>/<Symbol>
+   - Built by docs-pug/generate-api.js + docs-pug/api-symbols.js + docs-pug/build.js
+   - Playground cleaned to keep only scene 19-reference-recreation.ts.

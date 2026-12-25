@@ -128,7 +128,8 @@ void main() {
     d = min(d, da);
   }
 
-  float aa = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 0.0001);
+  // Full-pixel isotropic SDF anti-aliasing (matches Skia / After Effects / Motion Canvas line smoothing)
+  float aa = max(0.9 * length(vec2(dFdx(d), dFdy(d))), 0.35);
   float mask = 1.0 - smoothstep(-aa, aa, d);
   float alpha = uStroke.a * mask * uOpacity;
   if (alpha <= 0.001) discard;
@@ -268,7 +269,7 @@ export class Line extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const s = Math.max(0, Math.min(1, this.start));
     const e = Math.max(0, Math.min(1, this.end));
@@ -346,7 +347,7 @@ export class Line extends Shape {
         uStartArrow: drawStartArrow ? 1 : 0,
         uEndArrow: drawEndArrow ? 1 : 0,
         uArrowSize: arrowSz,
-        uStroke: Color.toRGBA(this.stroke),
+        uStroke: Color.toRGBA(this.stroke()),
         uOpacity: worldOpacity,
       });
 

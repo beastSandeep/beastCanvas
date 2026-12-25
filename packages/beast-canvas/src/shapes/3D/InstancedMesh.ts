@@ -271,7 +271,7 @@ export class InstancedMesh extends Shape {
     return this;
   }
 
-  override isOpaque(worldOpacity = this.opacity): boolean {
+  override isOpaque(worldOpacity = this.opacity()): boolean {
     return worldOpacity >= 1;
   }
 
@@ -316,7 +316,7 @@ export class InstancedMesh extends Shape {
     ctx: GLContext,
     model: Matrix4,
     viewProj: Matrix4,
-    worldOpacity = this.opacity,
+    worldOpacity = this.opacity(),
   ): void {
     const gpu = this.ensureGPU(ctx);
     if (this.dirty) {

@@ -16,8 +16,6 @@ export type {
   ItemState,
   Vec3,
 } from "./state";
-export { resolveFalloff } from "./falloff";
-export type { FalloffFn, FalloffInput, FalloffPreset } from "./falloff";
 export {
   BoxField,
   CircleField,
@@ -27,6 +25,7 @@ export {
   GradientField,
   LineField,
   NoiseField,
+  resolveFalloff,
   WaveField,
 } from "./fields";
 export type {
@@ -34,6 +33,9 @@ export type {
   CircleFieldOptions,
   CurveFieldOptions,
   CustomFieldOptions,
+  FalloffFn,
+  FalloffInput,
+  FalloffPreset,
   Field,
   FieldCombineOp,
   GradientFieldOptions,
@@ -48,13 +50,38 @@ export { Null } from "./Null";
 export type { NullOptions } from "./Null";
 export { Driver, DriverGroup } from "./Driver";
 export type { DriverOptions } from "./Driver";
-export { Modifier } from "./Modifier";
-export type { GeometryModifierFn, ItemModifierFn } from "./Modifier";
+export {
+  sampleFibonacci,
+  samplePoissonDisk,
+  sampleScatter,
+  sampleVoronoiCells,
+} from "./distributions";
+export type {
+  FibonacciOptions,
+  PoissonDiskOptions,
+  ScatterOptions,
+  VoronoiCell,
+  VoronoiOptions,
+} from "./distributions";
+export {
+  FriezeModifier,
+  generateTessellation,
+  generateWallpaperTransforms,
+  RecursiveModifier,
+  SymmetryModifier,
+} from "./symmetry";
+export type {
+  FriezePattern,
+  SymmetryAxis,
+  TessellationPattern,
+  WallpaperGroup,
+} from "./symmetry";
 export { Cloner, Grid, syncItemsToInstancedMesh } from "./Cloner";
 export type { ClonerLayout, ClonerOptions, GridCellMeta, GridClonerOptions, GridStagger } from "./Cloner";
 export {
   ArrayModifier,
   LinearArray,
+  Modifier,
   ModifierStack,
   RadialArray,
   SpiralArray,
@@ -63,6 +90,8 @@ export type {
   ArrayModifierLike,
   ArrayModifierOptions,
   GeometryModifierEntry,
+  GeometryModifierFn,
+  ItemModifierFn,
   LinearArrayOptions,
   RadialArrayOptions,
   SpiralArrayOptions,

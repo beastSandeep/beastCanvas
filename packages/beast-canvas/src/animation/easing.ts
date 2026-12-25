@@ -29,6 +29,7 @@ export const Easing = {
     t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
 
   easeOutBack: (t: number): number => 1 + C3 * Math.pow(t - 1, 3) + C1 * Math.pow(t - 1, 2),
+  easeInBack: (t: number): number => C3 * t * t * t - C1 * t * t,
 
   easeInOutBack: (t: number): number =>
     t < 0.5
@@ -39,6 +40,44 @@ export const Easing = {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
     return Math.pow(2, -10 * t) * Math.sin((t * 10 - 0.75) * ELASTIC_W) + 1;
+  },
+  easeInElastic: (t: number): number => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    return -Math.pow(2, 10 * t - 10) * Math.sin((t * 10 - 10.75) * ELASTIC_W);
+  },
+  easeInSine: (t: number): number => 1 - Math.cos((t * Math.PI) / 2),
+  easeOutSine: (t: number): number => Math.sin((t * Math.PI) / 2),
+  easeInOutSine: (t: number): number => -(Math.cos(Math.PI * t) - 1) / 2,
+  easeInQuint: (t: number): number => t * t * t * t * t,
+  easeInCirc: (t: number): number => 1 - Math.sqrt(Math.max(0, 1 - t * t)),
+  easeIn: (t: number): number => t * t * t,
+  easeOut: (t: number): number => 1 - Math.pow(1 - t, 3),
+  easeInOut: (t: number): number =>
+    t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
+
+  // Natural motion-graphics curves (After Effects / Motion Canvas favorites)
+  easeOutExpo: (t: number): number => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)),
+  easeInExpo: (t: number): number => (t <= 0 ? 0 : Math.pow(2, 10 * t - 10)),
+  easeInOutExpo: (t: number): number =>
+    t <= 0
+      ? 0
+      : t >= 1
+        ? 1
+        : t < 0.5
+          ? Math.pow(2, 20 * t - 10) / 2
+          : (2 - Math.pow(2, -20 * t + 10)) / 2,
+  easeOutQuint: (t: number): number => 1 - Math.pow(1 - t, 5),
+  easeInOutQuint: (t: number): number =>
+    t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2,
+  easeOutCirc: (t: number): number => Math.sqrt(Math.max(0, 1 - Math.pow(t - 1, 2))),
+  easeInOutCirc: (t: number): number =>
+    t < 0.5
+      ? (1 - Math.sqrt(Math.max(0, 1 - Math.pow(2 * t, 2)))) / 2
+      : (Math.sqrt(Math.max(0, 1 - Math.pow(-2 * t + 2, 2))) + 1) / 2,
+  smoothstep: (t: number): number => {
+    const c = clamp01(t);
+    return c * c * (3 - 2 * c);
   },
 } as const satisfies Record<string, EasingFn>;
 
@@ -58,6 +97,7 @@ export const EasingDerivative = {
   easeInOutCubic: (t: number): number => (t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)),
 
   easeOutBack: (t: number): number => 3 * C3 * (t - 1) * (t - 1) + 2 * C1 * (t - 1),
+  easeInBack: (t: number): number => 3 * C3 * t * t - 2 * C1 * t,
 
   easeInOutBack: (t: number): number => {
     if (t < 0.5) {
@@ -74,6 +114,49 @@ export const EasingDerivative = {
     const decay = Math.pow(2, -10 * t);
     return decay * (-10 * Math.LN2 * Math.sin(theta) + 10 * ELASTIC_W * Math.cos(theta));
   },
+  easeInElastic: (t: number): number => {
+    if (t <= 0 || t >= 1) return 0;
+    const theta = (t * 10 - 10.75) * ELASTIC_W;
+    const growth = Math.pow(2, 10 * t - 10);
+    return -growth * (10 * Math.LN2 * Math.sin(theta) + 10 * ELASTIC_W * Math.cos(theta));
+  },
+  easeInSine: (t: number): number => (Math.PI / 2) * Math.sin((t * Math.PI) / 2),
+  easeOutSine: (t: number): number => (Math.PI / 2) * Math.cos((t * Math.PI) / 2),
+  easeInOutSine: (t: number): number => (Math.PI / 2) * Math.sin(Math.PI * t),
+  easeInQuint: (t: number): number => 5 * t * t * t * t,
+  easeInCirc: (t: number): number => t / Math.sqrt(Math.max(1e-6, 1 - t * t)),
+  easeIn: (t: number): number => 3 * t * t,
+  easeOut: (t: number): number => 3 * (1 - t) * (1 - t),
+  easeInOut: (t: number): number => (t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)),
+
+  easeOutExpo: (t: number): number => (t >= 1 ? 0 : 10 * Math.LN2 * Math.pow(2, -10 * t)),
+  easeInExpo: (t: number): number => (t <= 0 ? 0 : 10 * Math.LN2 * Math.pow(2, 10 * t - 10)),
+  easeInOutExpo: (t: number): number =>
+    t <= 0 || t >= 1
+      ? 0
+      : t < 0.5
+        ? 10 * Math.LN2 * Math.pow(2, 20 * t - 10)
+        : 10 * Math.LN2 * Math.pow(2, -20 * t + 10),
+  easeOutQuint: (t: number): number => 5 * Math.pow(1 - t, 4),
+  easeInOutQuint: (t: number): number =>
+    t < 0.5 ? 80 * t * t * t * t : 80 * Math.pow(1 - t, 4),
+  easeOutCirc: (t: number): number => {
+    const u = t - 1;
+    const denom = Math.sqrt(Math.max(1e-6, 1 - u * u));
+    return -u / denom;
+  },
+  easeInOutCirc: (t: number): number => {
+    if (t < 0.5) {
+      const u = 2 * t;
+      return (2 * u) / Math.sqrt(Math.max(1e-6, 1 - u * u));
+    }
+    const u = -2 * t + 2;
+    return (2 * u) / Math.sqrt(Math.max(1e-6, 1 - u * u));
+  },
+  smoothstep: (t: number): number => {
+    const c = clamp01(t);
+    return 6 * c * (1 - c);
+  },
 } as const satisfies Record<keyof typeof Easing, EasingFn>;
 
 // Maps any EasingFn (built-in or cubicBezier) to its analytical derivative function
@@ -88,6 +171,14 @@ const derivativeRegistry = new WeakMap<EasingFn, EasingFn>([
   [Easing.easeOutBack, EasingDerivative.easeOutBack],
   [Easing.easeInOutBack, EasingDerivative.easeInOutBack],
   [Easing.easeOutElastic, EasingDerivative.easeOutElastic],
+  [Easing.easeOutExpo, EasingDerivative.easeOutExpo],
+  [Easing.easeInExpo, EasingDerivative.easeInExpo],
+  [Easing.easeInOutExpo, EasingDerivative.easeInOutExpo],
+  [Easing.easeOutQuint, EasingDerivative.easeOutQuint],
+  [Easing.easeInOutQuint, EasingDerivative.easeInOutQuint],
+  [Easing.easeOutCirc, EasingDerivative.easeOutCirc],
+  [Easing.easeInOutCirc, EasingDerivative.easeInOutCirc],
+  [Easing.smoothstep, EasingDerivative.smoothstep],
 ]);
 
 /**
