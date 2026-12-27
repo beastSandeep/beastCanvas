@@ -1,8 +1,11 @@
 import { Color, SolidColorInput } from "../core/Color";
+import { toVec2, Vec2Like } from "../core/vecLike";
+import { seededNoise2D } from "../procedural/state";
 import { Shape } from "../shapes/Shape";
 import { Txt } from "../shapes/2D/Txt";
 import { clamp01, Easing, EasingFn, lerp } from "./easing";
-import { ThreadGenerator } from "./Thread";
+import { EasingInput, Interpolation } from "./Interpolation";
+import { markDaemon, ThreadGenerator } from "./Thread";
 
 export type SlideDirection = "left" | "right" | "top" | "bottom";
 
@@ -241,10 +244,10 @@ export function* typewriter(
   let elapsed = 0;
   while (elapsed < duration) {
     const count = Math.floor(clamp01(elapsed / duration) * fullText.length);
-    txt.text = fullText.slice(0, count);
+    txt.text(fullText.slice(0, count));
     elapsed += yield;
   }
-  txt.text = fullText;
+  txt.text(fullText);
 }
 
 /** Animates a numeric counter on a `Txt` shape from `from` to `to`. */
@@ -259,10 +262,10 @@ export function* countTo(
   let elapsed = 0;
   while (elapsed < duration) {
     const val = lerp(from, to, ease(clamp01(elapsed / duration)));
-    txt.text = format(val);
+    txt.text(format(val));
     elapsed += yield;
   }
-  txt.text = format(to);
+  txt.text(format(to));
 }
 
 // --- Manim-Style Text & Shape Animations ---
@@ -280,7 +283,7 @@ export function* write(
   duration = 1.4,
   ease: EasingFn = Easing.easeInOutCubic,
 ): ThreadGenerator {
-  const target = fullText ?? txt.text;
+  const target = fullText ?? txt.text();
   const origStroke = txt.stroke();
   const origLineWidth = txt.lineWidth;
   const origOpacity = txt.opacity() || 1;
@@ -288,7 +291,7 @@ export function* write(
   const activeLineWidth =
     origLineWidth > 0 ? origLineWidth : Math.max(0.9, Math.min(2.2, txt.fontSize * 0.016));
 
-  txt.text = target;
+  txt.text(target);
   txt.stroke(hasVisibleStroke ? origStroke : (txt.fill() as SolidColorInput));
   txt.lineWidth = activeLineWidth;
   txt.fillOpacity = 1;
@@ -303,7 +306,7 @@ export function* write(
     elapsed += yield;
   }
 
-  txt.text = target;
+  txt.text(target);
   txt.stroke(origStroke);
   txt.lineWidth = origLineWidth;
   txt.fillOpacity = 1;
@@ -320,7 +323,7 @@ export function* unwrite(
   duration = 0.85,
   ease: EasingFn = Easing.easeInOutCubic,
 ): ThreadGenerator {
-  const full = txt.text;
+  const full = txt.text();
   const len = Math.max(1, full.length);
   const origOpacity = txt.opacity();
 
@@ -328,12 +331,12 @@ export function* unwrite(
   while (elapsed < duration) {
     const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
     const keep = Math.max(0, Math.floor((1 - p) * len));
-    txt.text = full.slice(0, keep);
+    txt.text(full.slice(0, keep));
     txt.opacity(origOpacity * (1 - p * 0.25));
     elapsed += yield;
   }
 
-  txt.text = "";
+  txt.text("");
   txt.opacity(origOpacity);
 }
 
@@ -590,6 +593,133 @@ export function* elasticPop(shape: Shape, duration = 0.85): ThreadGenerator {
   shape.opacity(1);
 }
 
+export interface RandomAnimateOptions {
+  /** Total duration in seconds. Defaults to `Infinity` for ambient background floating (fork with `yield`). */
+  duration?: number;
+  /** Max ± drift `[rx, ry]` or uniform radius via `Vec2Like` (overrides `rangeX`/`rangeY`). */
+  range?: Vec2Like;
+  /** Max ±X drift in pixels around the starting position (full 1920px canvas width by default). @default 960 */
+  rangeX?: number;
+  /** Max ±Y drift in pixels around the starting position (full 1080px canvas height by default). @default 540 */
+  rangeY?: number;
+  /** Noise speed multiplier (lower = slower, dreamier drift). @default 0.5 */
+  speed?: number;
+  /** Easing curve applied to each noise waypoint transition and edge ramp. @default Easing.easeInOutQuad */
+  ease?: EasingInput;
+  /** Optional max ±Z depth drift in pixels. @default 0 */
+  rangeZ?: number;
+  /** Optional breathing scale factor (`0.06` = ±6%). @default 0.06 */
+  scaleAmount?: number;
+  /** Optional gentle rotation sway in degrees. @default 0 */
+  rotationAmount?: number;
+  /** Optional subtle opacity shimmer (`0.1` = ±10%). @default 0 */
+  opacityAmount?: number;
+  /** Deterministic seed (defaults to a hash of `shape.name`). */
+  seed?: number;
+  /** Smoothly ramp drift in/out at start & end so it returns cleanly to base state. @default true */
+  fadeEdges?: boolean;
+}
+
+function hashNameSeed(name: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h % 100000) + 1;
+}
+
+/**
+ * Deterministic, organic wandering/floating animation driven by `seededNoise2D()`.
+ * Safe for timeline scrubbing and frame-by-frame exports.
+ *
+ * ```ts
+ * yield glowA.animate.random();
+ * yield glowB.animate.random({ duration: 60, range: [240, 150], speed: 0.25, scaleAmount: 0.14 });
+ * ```
+ */
+export function random(
+  shape: Shape,
+  options: RandomAnimateOptions = {},
+): ThreadGenerator {
+  const duration = options.duration ?? Infinity;
+  const isFiniteDur = Number.isFinite(duration);
+  const [rx, ry] =
+    options.range !== undefined
+      ? toVec2(options.range, [960, 540])
+      : [options.rangeX ?? 960, options.rangeY ?? 540];
+  const rz = options.rangeZ ?? 0;
+  const speed = options.speed ?? 0.5;
+  const easeFn = Interpolation.getEasing(options.ease ?? Easing.easeInOutQuad);
+  const scaleAmount = options.scaleAmount ?? 0.06;
+  const rotationAmount = options.rotationAmount ?? 0;
+  const opacityAmount = options.opacityAmount ?? 0;
+  const seed = options.seed ?? hashNameSeed(shape.name || "shape");
+  const fadeEdges = options.fadeEdges ?? true;
+
+  const baseX = shape.position.x();
+  const baseY = shape.position.y();
+  const baseZ = shape.position.z();
+  const baseSx = shape.scale.x();
+  const baseSy = shape.scale.y();
+  const baseSz = shape.scale.z();
+  const baseRot = shape.rotation.z();
+  const baseOp = shape.opacity();
+
+  const rampDur = isFiniteDur ? Math.min(0.5, duration * 0.1) : 0;
+
+  const gen = (function* (): ThreadGenerator {
+    let elapsed = 0;
+
+    while (elapsed < duration) {
+      let env = 1;
+      if (fadeEdges && isFiniteDur && rampDur > 1e-4) {
+        const enter = clamp01(elapsed / rampDur);
+        const exit = clamp01((duration - elapsed) / rampDur);
+        const edge = Math.min(enter, exit);
+        env = easeFn(edge);
+      }
+
+      const t = elapsed * speed;
+      // Simple zero-allocation CPU value noise in [-1..1] (no WebGPU, no perm-table cache thrashing)
+      const n = (x: number, y: number, s: number) => seededNoise2D(x, y, s) * 2 - 1;
+      const nx = n(t, 0.31, seed);
+      const ny = n(t, 0.73, seed + 101);
+      shape.position.x(baseX + nx * rx * env);
+      shape.position.y(baseY + ny * ry * env);
+      if (rz > 0) {
+        const nz = n(t, 1.19, seed + 211);
+        shape.position.z(baseZ + nz * rz * env);
+      }
+      if (scaleAmount !== 0) {
+        const ns = n(t * 0.85, 2.07, seed + 307);
+        const factor = 1 + ns * scaleAmount * env;
+        shape.scale.set(baseSx * factor, baseSy * factor, baseSz);
+      }
+      if (rotationAmount !== 0) {
+        const nr = n(t * 0.7, 3.11, seed + 409);
+        shape.rotation.z(baseRot + nr * rotationAmount * env);
+      }
+      if (opacityAmount !== 0) {
+        const no = n(t * 0.9, 4.17, seed + 521);
+        shape.opacity(clamp01(baseOp + no * opacityAmount * env));
+      }
+
+      elapsed += yield;
+    }
+
+    if (fadeEdges && isFiniteDur) {
+      shape.position.set(baseX, baseY, baseZ);
+      shape.scale.set(baseSx, baseSy, baseSz);
+      shape.rotation.z(baseRot);
+      shape.opacity(baseOp);
+    }
+  })();
+
+  // Infinite ambient floats are daemon threads so they never pin the scene to maxMeasureSeconds
+  return isFiniteDur ? gen : markDaemon(gen);
+}
+
 /** Gentle continuous floating bob animation. */
 export function* floatLoop(
   shape: Shape,
@@ -698,6 +828,7 @@ export interface ShapeAnimateAPI {
   revealDown(distance?: number, duration?: number): ThreadGenerator;
   elasticPop(duration?: number): ThreadGenerator;
   floatLoop(amplitude?: number, duration?: number, cycles?: number): ThreadGenerator;
+  random(options?: RandomAnimateOptions): ThreadGenerator;
   orbit(
     radiusX: number,
     radiusY?: number,
@@ -739,6 +870,7 @@ export function createShapeAnimateAPI(shape: Shape): ShapeAnimateAPI {
     revealDown: (distance, duration) => revealDown(shape, distance, duration),
     elasticPop: (duration) => elasticPop(shape, duration),
     floatLoop: (amplitude, duration, cycles) => floatLoop(shape, amplitude, duration, cycles),
+    random: (options) => random(shape, options),
     orbit: (radiusX, radiusY, duration, turns, centerX, centerY) =>
       orbit(shape, radiusX, radiusY, duration, turns, centerX, centerY),
     blurIn: (duration) => blurIn(shape, duration),

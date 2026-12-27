@@ -1,11 +1,17 @@
 export {
   applyItemStateToShape,
+  buildPerlinPermTable,
   commitBaseState,
   createEvaluationContext,
   createItemState,
   createSeededRandom,
   fbm2D,
   hash2D,
+  PERLIN_PERM_256,
+  perlinFbm,
+  perlinNoise1D,
+  perlinNoise2D,
+  perlinNoise3D,
   resetItemState,
   seededNoise2D,
 } from "./state";

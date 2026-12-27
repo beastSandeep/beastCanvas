@@ -1,5 +1,6 @@
 import { createNumberSignal, NumberSignal } from "../../animation/signal";
 import { Color, SolidColorInput, Vec2 } from "../../core/Color";
+import { toVec2, Vec2Like } from "../../core/vecLike";
 import { Easing, EasingFn } from "../../animation/easing";
 import { play } from "../../animation/flow";
 import type { ThreadGenerator } from "../../animation/Thread";
@@ -114,8 +115,8 @@ export interface SplineWaveOptions extends Omit<SplineOptions, "points"> {
 }
 
 export interface SplineOptions extends ShapeOptions {
-  /** Control points `[[x, y], ...]` in local coordinates. */
-  points: Vec2[];
+  /** Control points in local coordinates, accepting `[x, y]`, `{ x, y }`, `Vector2`, or scalars. */
+  points: Vec2Like[];
   /** Close the curve smoothly back to the first point. @default false */
   closed?: boolean;
   /** Catmull-Rom tension (`0` = tight linear, `0.5` = classic smooth, `1` = loose). @default 0.5 */
@@ -196,7 +197,7 @@ export class Spline extends Shape {
       ...options,
       fill: options.fill ?? Color.rgba(0, 0, 0, 0),
     });
-    this.points = options.points.map((p) => [p[0], p[1]]);
+    this.points = options.points.map((p) => toVec2(p));
     this.closed = options.closed ?? false;
     this.tension = options.tension ?? 0.5;
     this.resolution = Math.max(0.5, Math.min(3, options.resolution ?? 1.5));

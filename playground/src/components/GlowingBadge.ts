@@ -45,7 +45,7 @@ export class GlowingBadge extends Group {
   }
 
   setText(next: string): this {
-    this.label.text = next;
+    this.label.text(next);
     return this;
   }
 }

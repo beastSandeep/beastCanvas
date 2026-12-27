@@ -18,6 +18,5 @@ export type {
   BufferUsage,
   GraphicsBackend,
   ProjectionMode,
-  RGBA,
   UniformValue,
 } from "./types";

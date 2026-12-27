@@ -1,16 +1,49 @@
 export { Vector4, Vector3, Vector2 } from "./math/Vector";
 export { Matrix4 } from "./math/Matrix";
 export { Transform } from "./Transform";
+export {
+  isVec2Like,
+  isVec3Like,
+  isVec4Like,
+  toVec2,
+  toVec3,
+  toVec4,
+  vec2Like,
+  vec3Like,
+  vec4Like,
+} from "./vecLike";
+export type {
+  ColorLike,
+  Vec2Like,
+  Vec3Like,
+  Vec4Like,
+  Vector2Like,
+  Vector3Like,
+  Vector4Like,
+} from "./vecLike";
 export { BBox, BoundingBox, getShapeWorldMatrix } from "./BBox";
 export type { BBoxPoint } from "./BBox";
 
-export { Color, Gradient, LinearGradient, MAX_GRADIENT_STOPS, RadialGradient } from "./Color";
+export {
+  attachColorTweenMethods,
+  Color,
+  createColorSignal,
+  Gradient,
+  LinearGradient,
+  MAX_GRADIENT_STOPS,
+  NAMED_COLORS,
+  RadialGradient,
+} from "./Color";
 export type {
+  ColorSignal,
+  ColorSpace,
+  ColorTweenMethods,
   FillInput,
   GradientStop,
   LinearGradientOptions,
   RadialGradientOptions,
   ResolvedGradientStop,
+  RGBA,
   SolidColorInput,
   SuggestedColor,
   Vec2,

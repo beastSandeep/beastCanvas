@@ -271,9 +271,7 @@ export class WebGPURenderer {
     this.stats.drawCalls = 0;
     this.stats.skippedShapes = 0;
 
-    const bg = typeof scene.background === "string"
-      ? Color.toRGBA(scene.background)
-      : scene.background;
+    const bg = Color.toRGBA(scene.background);
     const viewProj = camera.getViewProjection(this.ctx.width, this.ctx.height);
 
     const items: Array<{ shape: Shape; world: Matrix4; opacity: number }> = [];

@@ -1,6 +1,7 @@
 import { GLBuffer } from "../../buffer/GLBuffer";
 import { createNumberSignal, NumberSignal } from "../../animation/signal";
 import { Color, LinearGradient, RadialGradient, SolidColorInput, Vec2 } from "../../core/Color";
+import { toVec2, Vec2Like } from "../../core/vecLike";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
@@ -110,6 +111,11 @@ void main() {
     float t = length(vNormPos - uGradA) / max(uGradRadius, 1e-5);
     col = sampleGrad(t);
   }
+  // 1-LSB Interleaved Gradient Noise (IGN) dither eliminates visible 8-bit banding on smooth gradients
+  if (uFillType != 0) {
+    float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    col.rgb = clamp(col.rgb + dither, 0.0, 1.0);
+  }
   float alpha = col.a * uOpacity;
   if (alpha <= 0.001) discard;
   fragColor = vec4(col.rgb, alpha);
@@ -216,8 +222,8 @@ function triangulatePolygon(pts: Vec2[]): Float32Array<ArrayBuffer> {
 }
 
 export interface PolygonOptions extends ShapeOptions {
-  /** Vertices `[[x, y], ...]` in local space (+Y is up). */
-  points: Vec2[];
+  /** Vertices in local space (+Y is up), accepting `[x, y]`, `{ x, y }`, `Vector2`, or scalars. */
+  points: Vec2Like[];
   /** Optional corner rounding radius in local units (alias for `cornerRadius`). @default 0 */
   radius?: number;
   /** Optional corner rounding radius in local units. @default 0 */
@@ -264,7 +270,7 @@ export class Polygon extends Shape {
       name: options.name ?? "Polygon",
       ...options,
     });
-    this.points = options.points.map((p) => [p[0], p[1]]);
+    this.points = options.points.map((p) => toVec2(p));
     this.radius = createNumberSignal<this>(
       Math.max(0, options.radius ?? options.cornerRadius ?? 0),
       this,

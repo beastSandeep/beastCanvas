@@ -79,6 +79,9 @@ vec4 evalFill(vec2 uv) {
       col = mix(uGradColors[i - 1], uGradColors[i], clamp((t - prevOff) / span, 0.0, 1.0));
     }
   }
+  // 1-LSB Interleaved Gradient Noise (IGN) dither eliminates visible 8-bit banding on smooth gradients
+  float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  col.rgb = clamp(col.rgb + dither, 0.0, 1.0);
   return col;
 }
 

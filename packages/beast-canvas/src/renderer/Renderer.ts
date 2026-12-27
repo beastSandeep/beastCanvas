@@ -415,6 +415,10 @@ export class Renderer {
       } else if (mode === "lighten") {
         gl.blendEquation(gl.MAX);
         gl.blendFunc(gl.ONE, gl.ONE);
+      } else if (mode === "difference") {
+        // Photographic negative / CSS mix-blend-mode: difference (white text inverts dst -> 1 - dst)
+        gl.blendEquation(gl.FUNC_ADD);
+        gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       } else if (mode === "xor") {
         gl.blendEquation(gl.FUNC_ADD);
         gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

@@ -14,13 +14,11 @@ import {
   Rect,
   Spline,
   SvgPath,
-  waitFor,
 } from "beast-canvas";
 
 /**
  * Builds a filled tapering light-beam polygon originating at `(ox, oy)` radiating out
- * between `a0Deg` and `a1Deg`, with smooth sinusoidal wave undulations on both edges
- * that grow proportionally with distance from the starburst tip.
+ * between `a0Deg` and `a1Deg`, with smooth sinusoidal S-curve undulations on both edges.
  */
 function buildWaveWedge(
   ox: number,
@@ -36,7 +34,7 @@ function buildWaveWedge(
     steps?: number;
   } = {},
 ): [number, number][] {
-  const { amp0 = 0, amp1 = 0, freq = 3.8, phase = 0, steps = 44 } = opts;
+  const { amp0 = 0, amp1 = 0, freq = 2.4, phase = 0, steps = 38 } = opts;
   const a0 = (a0Deg * Math.PI) / 180;
   const a1 = (a1Deg * Math.PI) / 180;
   const n0x = -Math.sin(a0);
@@ -50,12 +48,7 @@ function buildWaveWedge(
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const r = t * length;
-    const env = Math.pow(t, 0.75);
-    const wave =
-      amp0 *
-      env *
-      (Math.sin(t * Math.PI * freq + phase) +
-        0.32 * Math.sin(t * Math.PI * freq * 1.9 - phase * 0.7));
+    const wave = amp0 * Math.pow(t, 0.85) * Math.sin(t * Math.PI * freq + phase);
     pts.push([ox + Math.cos(a0) * r + n0x * wave, oy + Math.sin(a0) * r + n0y * wave]);
   }
 
@@ -63,12 +56,7 @@ function buildWaveWedge(
   for (let i = steps; i >= 1; i--) {
     const t = i / steps;
     const r = t * length;
-    const env = Math.pow(t, 0.75);
-    const wave =
-      amp1 *
-      env *
-      (Math.sin(t * Math.PI * freq + phase + 1.35) +
-        0.32 * Math.sin(t * Math.PI * freq * 1.9 + phase * 0.6));
+    const wave = amp1 * Math.pow(t, 0.85) * Math.sin(t * Math.PI * freq + phase + 1.05);
     pts.push([ox + Math.cos(a1) * r + n1x * wave, oy + Math.sin(a1) * r + n1y * wave]);
   }
 
@@ -76,92 +64,115 @@ function buildWaveWedge(
 }
 
 /**
- * Builds a soft, dreamy out-of-focus botanical flower using layered radial-gradient petals
- * and a curved sage stem (zero post-process blur passes, stays fast at 60 FPS).
+ * Builds a soft, dreamy out-of-focus cosmos daisy using heavily feathered radial gradients
+ * so petals melt organically into the warm frosted backdrop (zero hard pinwheel edges).
  */
-function createSoftFlower(
+function createCosmosFlower(
   name: string,
   x: number,
   y: number,
   scale: number,
   petalColor: string,
+  petalColorRgb: string,
   opacity: number,
   stemEnd: [number, number],
-  petalCount = 8,
+  petalCount = 10,
+  tiltDeg = 0,
 ): Group {
+  // Soft ambient bloom halo behind the flower head (simulates heavy lens bokeh)
+  const halo = new Circle({
+    name: `${name}-halo`,
+    radius: 135 * scale,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
+      stops: [
+        { offset: 0, color: `rgba(${petalColorRgb}, 0.28)` },
+        { offset: 0.5, color: `rgba(${petalColorRgb}, 0.10)` },
+        { offset: 1, color: `rgba(${petalColorRgb}, 0)` },
+      ],
+    }),
+  });
+
   const petals: Circle[] = [];
   for (let i = 0; i < petalCount; i++) {
-    const a = (i / petalCount) * Math.PI * 2;
-    const dist = 54 * scale;
-    const stretch = 1.0 + (i % 2 === 0 ? 0.14 : -0.06);
+    const deg = (i / petalCount) * 360;
+    const a = (deg * Math.PI) / 180;
+    const lenFactor = 0.9 + (i % 3 === 0 ? 0.18 : 0);
+    const dist = 50 * scale * lenFactor;
     petals.push(
       new Circle({
         name: `${name}-petal-${i + 1}`,
-        x: Math.cos(a) * dist * stretch,
-        y: Math.sin(a) * dist * stretch,
-        radius: 56 * scale,
+        x: Math.cos(a) * dist,
+        y: Math.sin(a) * dist,
+        radius: 42 * scale * lenFactor,
+        scale: [1.55, 0.52],
+        rotation: -deg, // clockwise +Z matches angle orientation
         fill: Color.radial({
           center: [0, 0],
           radius: 0.5,
           stops: [
             { offset: 0, color: petalColor },
-            { offset: 0.42, color: petalColor },
-            { offset: 1, color: "rgba(217, 95, 91, 0)" },
+            { offset: 0.34, color: `rgba(${petalColorRgb}, 0.72)` },
+            { offset: 0.68, color: `rgba(${petalColorRgb}, 0.20)` },
+            { offset: 1, color: `rgba(${petalColorRgb}, 0)` },
           ],
         }),
-        opacity: i % 2 === 0 ? 0.62 : 0.46,
+        opacity: i % 2 === 0 ? 0.85 : 0.62,
       }),
     );
   }
 
   const center = new Circle({
     name: `${name}-center`,
-    radius: 34 * scale,
+    radius: 26 * scale,
     fill: Color.radial({
       center: [0, 0],
       radius: 0.5,
       stops: [
-        { offset: 0, color: "rgba(92, 34, 38, 0.9)" },
-        { offset: 0.55, color: "rgba(145, 58, 56, 0.52)" },
-        { offset: 1, color: "rgba(145, 58, 56, 0)" },
+        { offset: 0, color: "rgba(92, 32, 32, 0.92)" },
+        { offset: 0.45, color: "rgba(130, 50, 46, 0.55)" },
+        { offset: 1, color: "rgba(130, 50, 46, 0)" },
       ],
     }),
   });
 
   const stem = new Spline({
     name: `${name}-stem`,
-    tension: 0.5,
-    stroke: "rgba(116, 134, 96, 0.48)",
-    lineWidth: Math.max(4, 11 * scale),
-    points: [
-      [0, -10 * scale],
-      [stemEnd[0] * 0.45, stemEnd[1] * 0.5],
-      stemEnd,
-    ],
+    tension: 0.55,
+    stroke: "rgba(104, 122, 82, 0.36)",
+    lineWidth: Math.max(4, 10 * scale),
+    points: [[0, -10 * scale], [stemEnd[0] * 0.38, stemEnd[1] * 0.52], stemEnd],
   });
 
-  // Subtle translucent leaf brushing off the stem
   const leaf = new Circle({
     name: `${name}-leaf`,
-    x: stemEnd[0] * 0.35 + 22 * scale,
-    y: stemEnd[1] * 0.35,
+    x: stemEnd[0] * 0.28 + (stemEnd[0] < 0 ? 22 : -22) * scale,
+    y: stemEnd[1] * 0.32,
     radius: 42 * scale,
-    scale: [1.5, 0.55],
-    rotation: stemEnd[0] < 0 ? 28 : -28,
+    scale: [1.65, 0.55],
+    rotation: stemEnd[0] < 0 ? 30 : -30,
     fill: Color.radial({
       center: [0, 0],
       radius: 0.5,
       stops: [
-        { offset: 0, color: "rgba(128, 148, 108, 0.42)" },
-        { offset: 1, color: "rgba(128, 148, 108, 0)" },
+        { offset: 0, color: "rgba(116, 134, 92, 0.36)" },
+        { offset: 0.55, color: "rgba(116, 134, 92, 0.14)" },
+        { offset: 1, color: "rgba(116, 134, 92, 0)" },
       ],
     }),
+  });
+
+  const head = new Group({
+    name: `${name}-head`,
+    rotation: tiltDeg,
+    children: [halo, ...petals, center],
   });
 
   const group = new Group({
     name,
     opacity,
-    children: [stem, leaf, ...petals, center],
+    children: [stem, leaf, head],
   });
   group.position([x, y]);
   return group;
@@ -177,18 +188,120 @@ export default makeScene("reference-recreation", function* (view) {
   const bottomRightHalfRef = createRef<Group>();
 
   // ---------------------------------------------------------------------------
-  // ACT 1 BACKDROP: Botanical flowers seen through warm frosted cream glass
+  // ACT 1 BACKDROP: Dreamy out-of-focus cosmos flowers + soft olive foliage haze
   // ---------------------------------------------------------------------------
+  const foliageHazeBottomRight = new Circle({
+    name: "foliage-haze-br",
+    x: 560,
+    y: -380,
+    radius: 640,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
+      stops: [
+        { offset: 0, color: "rgba(130, 144, 108, 0.28)" },
+        { offset: 0.55, color: "rgba(148, 158, 126, 0.14)" },
+        { offset: 1, color: "rgba(148, 158, 126, 0)" },
+      ],
+    }),
+  });
+
+  const foliageHazeBottomCenter = new Circle({
+    name: "foliage-haze-bc",
+    x: -140,
+    y: -460,
+    radius: 520,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
+      stops: [
+        { offset: 0, color: "rgba(128, 142, 108, 0.24)" },
+        { offset: 0.6, color: "rgba(148, 158, 126, 0.10)" },
+        { offset: 1, color: "rgba(148, 158, 126, 0)" },
+      ],
+    }),
+  });
+
   const flowers = [
-    createSoftFlower("flower-hero-left", -255, -85, 1.05, "#d85855", 0.82, [-75, -490], 9),
-    createSoftFlower("flower-top-right", 490, 290, 1.35, "#de786e", 0.5, [120, -830], 8),
-    createSoftFlower("flower-far-right", 720, 110, 0.95, "#cf645c", 0.38, [85, -640], 7),
-    createSoftFlower("flower-far-left", -640, -190, 0.85, "#df887c", 0.35, [-40, -390], 7),
-    createSoftFlower("flower-top-left-bud", -420, 260, 0.65, "#cf746a", 0.28, [60, -800], 6),
-    createSoftFlower("flower-lower-right", 290, -290, 0.72, "#dc6e68", 0.32, [-20, -290], 7),
+    // Large soft crimson bloom rising in the upper-right corner
+    createCosmosFlower(
+      "flower-top-right",
+      495,
+      365,
+      1.38,
+      "#c43c3a",
+      "196, 60, 58",
+      0.78,
+      [95, -900],
+      10,
+      12,
+    ),
+    // Hero coral-crimson daisy peeking beside the bottom-left edge of the square
+    createCosmosFlower(
+      "flower-hero-left",
+      -268,
+      -52,
+      1.18,
+      "#c93c3a",
+      "201, 60, 58",
+      0.92,
+      [-65, -520],
+      11,
+      -18,
+    ),
+    // Secondary softer bloom on the far right
+    createCosmosFlower(
+      "flower-far-right",
+      735,
+      -70,
+      0.98,
+      "#c94d48",
+      "201, 77, 72",
+      0.66,
+      [60, -560],
+      9,
+      -8,
+    ),
+    // Distant muted buds framing the left & lower-center
+    createCosmosFlower(
+      "flower-far-left",
+      -695,
+      -195,
+      0.86,
+      "#cc655c",
+      "204, 101, 92",
+      0.56,
+      [-35, -400],
+      8,
+      16,
+    ),
+    createCosmosFlower(
+      "flower-top-left-bud",
+      -425,
+      315,
+      0.56,
+      "#c75952",
+      "199, 89, 82",
+      0.48,
+      [45, -830],
+      7,
+      -14,
+    ),
+    createCosmosFlower(
+      "flower-lower-right",
+      245,
+      -270,
+      0.78,
+      "#cf6860",
+      "207, 104, 96",
+      0.42,
+      [-20, -290],
+      8,
+      10,
+    ),
   ];
 
-  // Frosted cream glass sheet sitting over the flowers with a soft specular sheen
+  // Warm frosted cream glass veil sitting over the flowers (under the crimson square)
   const frostedGlassVeil = new Rect({
     name: "frosted-glass-veil",
     width: 2400,
@@ -197,37 +310,101 @@ export default makeScene("reference-recreation", function* (view) {
       from: [-0.5, 0.5],
       to: [0.5, -0.5],
       stops: [
-        { offset: 0, color: "rgba(255, 252, 246, 0.56)" },
-        { offset: 0.45, color: "rgba(244, 239, 231, 0.4)" },
-        { offset: 1, color: "rgba(232, 224, 212, 0.52)" },
+        { offset: 0, color: "rgba(255, 252, 246, 0.44)" },
+        { offset: 0.5, color: "rgba(244, 239, 231, 0.24)" },
+        { offset: 1, color: "rgba(232, 224, 212, 0.34)" },
       ],
     }),
   });
 
-  const glassSheen = new Rect({
-    name: "frosted-glass-sheen",
+  // Subtle architectural blueprint grid & navy intersection dots matching refrence.mp4
+  const gridLineColor = "rgba(36, 56, 118, 0.34)";
+  const gridDotColor = "rgba(22, 42, 108, 0.92)";
+  const gridVertLeft = new Line({
+    name: "grid-v-left",
+    from: [-291, -560],
+    to: [-291, 560],
+    stroke: gridLineColor,
+    lineWidth: 1.8,
+  });
+  const gridVertRight = new Line({
+    name: "grid-v-right",
+    from: [288, -560],
+    to: [288, 560],
+    stroke: gridLineColor,
+    lineWidth: 1.8,
+  });
+  const gridHorizTop = new Line({
+    name: "grid-h-top",
+    from: [-980, 405],
+    to: [980, 405],
+    stroke: gridLineColor,
+    lineWidth: 1.8,
+  });
+  const gridHorizBottom = new Line({
+    name: "grid-h-bottom",
+    from: [-980, -402],
+    to: [980, -402],
+    stroke: gridLineColor,
+    lineWidth: 1.8,
+  });
+  const gridDotCoords: [number, number][] = [
+    [-291, 405],
+    [-291, 147],
+    [-291, -402],
+    [288, 405],
+    [288, -99],
+    [288, -402],
+  ];
+  const gridDots = gridDotCoords.map(
+    ([gx, gy], idx) =>
+      new Circle({
+        name: `grid-dot-${idx + 1}`,
+        x: gx,
+        y: gy,
+        radius: 5,
+        fill: gridDotColor,
+      }),
+  );
+
+  // Smooth ruby-black radial veil inside flowerBackdrop (sits over white flowers & grid,
+  // strictly beneath the crimson butterfly wings & pointer) for an effortless white->dark shift.
+  const transitionVeil = new Rect({
+    name: "transition-dark-veil",
     width: 2400,
     height: 1400,
+    opacity: 0,
     fill: Color.radial({
-      center: [-0.28, 0.26],
-      radius: 0.62,
+      center: [-0.22, -0.26],
+      radius: 0.72,
       stops: [
-        { offset: 0, color: "rgba(255, 255, 255, 0.32)" },
-        { offset: 0.55, color: "rgba(255, 255, 255, 0.08)" },
-        { offset: 1, color: "rgba(255, 255, 255, 0)" },
+        { offset: 0, color: "#781030" },
+        { offset: 0.26, color: "#36071c" },
+        { offset: 0.58, color: "#11020f" },
+        { offset: 1, color: "#040108" },
       ],
     }),
-    blendMode: "add",
   });
 
   const flowerBackdrop = new Group({
     name: "flower-backdrop",
-    children: [...flowers, frostedGlassVeil, glassSheen],
+    children: [
+      foliageHazeBottomRight,
+      foliageHazeBottomCenter,
+      ...flowers,
+      frostedGlassVeil,
+      gridVertLeft,
+      gridVertRight,
+      gridHorizTop,
+      gridHorizBottom,
+      ...gridDots,
+      transitionVeil,
+    ],
   });
   view.add(flowerBackdrop);
 
   // ---------------------------------------------------------------------------
-  // ACT 1: Crimson keyhole square, pointer arc & diagonal butterfly split
+  // ACT 1 HERO: Bold crimson square (390x390 centered at origin) + split keyhole
   // ---------------------------------------------------------------------------
   const topLeftTri = new Polygon({
     name: "top-left-triangle",
@@ -251,41 +428,82 @@ export default makeScene("reference-recreation", function* (view) {
 
   // Keyhole parts are duplicated into each half and clipped to that half's triangle
   // so the cutout splits cleanly and rotates with the triangles when the square opens.
+  // Soft subtle shadow halos sit behind the keyhole circles to match the reference depth.
+  const keyholeShadowTL = new Circle({
+    name: "keyhole-shadow-tl",
+    radius: 26,
+    x: -48,
+    y: -52,
+    scale: 0.3,
+    opacity: 0,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
+      stops: [
+        { offset: 0, color: "rgba(40, 0, 12, 0.42)" },
+        { offset: 0.65, color: "rgba(40, 0, 12, 0.16)" },
+        { offset: 1, color: "rgba(40, 0, 12, 0)" },
+      ],
+    }),
+  });
   const keyholeCircleTL = new Circle({
     name: "keyhole-circle-tl",
-    radius: 20,
+    radius: 17.5,
     x: -50,
-    y: -100,
+    y: -50,
+    scale: 0.3,
+    opacity: 0,
     fill: "#e9e6e1",
   });
   const keyholeStemTL: Rect = new Rect({
     name: "keyhole-stem-tl",
-    width: 15,
+    width: 14,
     height: 0,
     lineWidth: 0,
     fill: "#e9e6e1",
     x: -50,
     y: () => -50 - keyholeStemTL.height() * 0.5,
   });
+  keyholeShadowTL.boolean(topLeftTri, "intersect");
   keyholeCircleTL.boolean(topLeftTri, "intersect");
   keyholeStemTL.boolean(topLeftTri, "intersect");
 
+  const keyholeShadowBR = new Circle({
+    name: "keyhole-shadow-br",
+    radius: 26,
+    x: -48,
+    y: -52,
+    scale: 0.3,
+    opacity: 0,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
+      stops: [
+        { offset: 0, color: "rgba(40, 0, 12, 0.42)" },
+        { offset: 0.65, color: "rgba(40, 0, 12, 0.16)" },
+        { offset: 1, color: "rgba(40, 0, 12, 0)" },
+      ],
+    }),
+  });
   const keyholeCircleBR = new Circle({
     name: "keyhole-circle-br",
-    radius: 20,
+    radius: 17.5,
     x: -50,
-    y: -100,
+    y: -50,
+    scale: 0.3,
+    opacity: 0,
     fill: "#e9e6e1",
   });
   const keyholeStemBR: Rect = new Rect({
     name: "keyhole-stem-br",
-    width: 15,
+    width: 14,
     height: 0,
     lineWidth: 0,
     fill: "#e9e6e1",
     x: -50,
     y: () => -50 - keyholeStemBR.height() * 0.5,
   });
+  keyholeShadowBR.boolean(bottomRightTri, "intersect");
   keyholeCircleBR.boolean(bottomRightTri, "intersect");
   keyholeStemBR.boolean(bottomRightTri, "intersect");
 
@@ -295,185 +513,152 @@ export default makeScene("reference-recreation", function* (view) {
       new Group({
         name: "top-left-half",
         ref: topLeftHalfRef,
-        children: [topLeftTri, keyholeCircleTL, keyholeStemTL],
+        children: [topLeftTri, keyholeShadowTL, keyholeCircleTL, keyholeStemTL],
       }),
       new Group({
         name: "bottom-right-half",
         ref: bottomRightHalfRef,
-        children: [bottomRightTri, keyholeCircleBR, keyholeStemBR],
+        children: [bottomRightTri, keyholeShadowBR, keyholeCircleBR, keyholeStemBR],
       }),
     ],
   });
-  box.position([100, 100]);
-  box.scale(2);
+  // Hero square matches ref_t0.00.png scale: 390x390 centered at (0, 0), hinge at TopRight (195, 195)
+  box.position([195, 195]);
+  box.scale(3.9);
 
   view.add(box);
 
-  const rectStart = 0.16;
-  const rectDur = 0.52;
-  const launchAt = rectStart + rectDur * 0.82;
-  const pathDur = 1.25;
-
-  // Soft grayish pointer so it reads crisply against both cream and crimson
+  // Crisp bright-white rounded pointer matched in scale to refrence.mp4
   const pointer = new SvgPath({
     name: "pointer",
     width: 377,
     height: 322,
     lineWidth: 0,
-    scale: 0.1,
+    scale: 0.34,
     d: "M -148.1 -0.9 C -182.2 -60.5, 0 -239.2, 0 -239.2 C 0 -239.2, 170.5 -61.3, 147.1 -1.8 C 123.7 57.7, 71.1 -30.7, -1.9 -30.7 C -74.9 -30.7, -114 58.7, -148.1 -0.9 Z",
     viewBox: [-195, -252, 377, 322],
-    fill: "#a8a5a0",
+    fill: "#faf9f7",
     rotation: 180,
     opacity: 0,
     x: 0,
-    y: -100,
+    y: -195,
   });
 
-  pointer.boolean(box, "subtract");
-
-  // Single continuous Catmull-Rom path from the keyhole bottom edge around to the top-right corner
-  const pointerPath = new Spline({
-    name: "pointer-path",
+  // One single unbroken Catmull-Rom arc from bottom keyhole edge -> wide right loop -> TopRight hinge
+  const pointerFullPath = new Spline({
+    name: "pointer-full-path",
     opacity: 0,
     tension: 0.5,
     points: [
-      [0, -100],
-      [8, -220],
-      [115, -390],
-      [277, -364],
-      [540, -150],
-      [480, 175],
-      [box.TopRight()[0] + 12, box.TopRight()[1] + 8],
+      [0, -195],
+      [30, -335],
+      [185, -408],
+      [365, -398],
+      [590, -240],
+      [665, -20],
+      [540, 315],
+      [box.TopRight()[0] + 10, box.TopRight()[1] + 10],
     ],
   });
 
-  view.add(pointer, pointerPath);
+  view.add(pointer, pointerFullPath);
 
   // ---------------------------------------------------------------------------
-  // ACT 2: Finale starburst, fanning undulating wave ribbons & gradient beams
+  // ACT 2 FINALE: Clean starburst, smooth S-curve ribbons, 2 hairline rays & bokeh
   // ---------------------------------------------------------------------------
   const ox = -410;
   const oy = -275;
   const beamLen = 2250;
 
-  // Rich warm burgundy glow rising from the bottom-left flare origin into deep indigo-black
   const darkBackdrop = new Rect({
     name: "finale-backdrop",
     width: 2400,
     height: 1400,
     fill: Color.radial({
       center: [-0.22, -0.26],
-      radius: 0.78,
+      radius: 0.72,
       stops: [
-        { offset: 0, color: "#7d1233" },
-        { offset: 0.28, color: "#3d0820" },
-        { offset: 0.62, color: "#140312" },
-        { offset: 1, color: "#05010a" },
+        { offset: 0, color: "#781030" },
+        { offset: 0.26, color: "#36071c" },
+        { offset: 0.58, color: "#11020f" },
+        { offset: 1, color: "#040108" },
       ],
     }),
   });
 
-  // Soft wide ambient light wash fanning behind the sharp ribbons
-  const beamAmbientGlow = new Polygon({
-    name: "beam-ambient-glow",
-    points: buildWaveWedge(ox, oy, -4, 84, beamLen, { steps: 1 }),
-    fill: Color.linear({
-      from: [-0.5, -0.5],
-      to: [0.5, 0.5],
+  // Soft radial magenta bloom behind the starburst (zero hard cone edges)
+  const originBloom = new Circle({
+    name: "origin-bloom",
+    x: ox + 210,
+    y: oy + 175,
+    radius: 520,
+    fill: Color.radial({
+      center: [0, 0],
+      radius: 0.5,
       stops: [
-        { offset: 0, color: "rgba(255, 48, 115, 0.35)" },
-        { offset: 0.45, color: "rgba(196, 21, 55, 0.14)" },
-        { offset: 1, color: "rgba(196, 21, 55, 0.0)" },
+        { offset: 0, color: "rgba(255, 46, 112, 0.30)" },
+        { offset: 0.52, color: "rgba(196, 21, 55, 0.08)" },
+        { offset: 1, color: "rgba(196, 21, 55, 0)" },
       ],
     }),
     blendMode: "add",
   });
 
-  // Translucent optical bokeh discs along the beam path
-  const bokehLarge = new Circle({
-    name: "bokeh-large",
-    x: ox + 215,
-    y: oy + 265,
-    radius: 360,
-    fill: "rgba(255, 110, 170, 0.07)",
-    stroke: "rgba(255, 170, 210, 0.14)",
-    lineWidth: 2,
-    blendMode: "add",
-  });
-  const bokehMid = new Circle({
-    name: "bokeh-mid",
-    x: ox - 10,
-    y: oy + 100,
-    radius: 132,
-    fill: "rgba(255, 140, 195, 0.14)",
-    stroke: "rgba(255, 210, 230, 0.22)",
-    lineWidth: 1.5,
-    blendMode: "add",
-  });
-  const bokehSmall = new Circle({
-    name: "bokeh-small",
-    x: ox + 215,
-    y: oy - 28,
-    radius: 52,
-    fill: "rgba(255, 125, 185, 0.22)",
-    blendMode: "add",
-  });
-
-  // Solid undulating crimson/rose wave ribbons with smooth alpha falloff to 0
+  // Narrower upper crimson ribbon (steep, clean dark gap to the white core beam)
   const waveTopRibbon = new Polygon({
     name: "wave-ribbon-top",
-    points: buildWaveWedge(ox, oy, 56, 78, beamLen, { amp0: 135, amp1: 75, freq: 4.2, phase: 0 }),
+    points: buildWaveWedge(ox, oy, 62, 78, beamLen, { amp0: 42, amp1: 12, freq: 2.3, phase: 0 }),
     fill: Color.linear({
       from: [-0.45, -0.45],
-      to: [0.42, 0.42],
+      to: [0.45, 0.45],
       stops: [
-        { offset: 0, color: "rgba(255, 51, 108, 0.96)" },
-        { offset: 0.48, color: "rgba(214, 28, 70, 0.68)" },
-        { offset: 1, color: "rgba(180, 20, 58, 0.0)" },
+        { offset: 0, color: "rgba(255, 48, 106, 0.95)" },
+        { offset: 0.5, color: "rgba(212, 26, 68, 0.76)" },
+        { offset: 1, color: "rgba(176, 18, 56, 0.0)" },
       ],
     }),
   });
 
+  // Sleeker lower crimson S-wave ribbon matching ref_t4.00.png
   const waveBottomRibbon = new Polygon({
     name: "wave-ribbon-bottom",
-    points: buildWaveWedge(ox, oy, 0, 17, beamLen, { amp0: 85, amp1: 155, freq: 4.0, phase: 1.4 }),
+    points: buildWaveWedge(ox, oy, 6, 14.5, beamLen, { amp0: 18, amp1: 58, freq: 3.0, phase: 1.1 }),
     fill: Color.linear({
       from: [-0.48, -0.15],
-      to: [0.45, 0.16],
+      to: [0.46, 0.18],
       stops: [
-        { offset: 0, color: "rgba(255, 45, 106, 0.95)" },
-        { offset: 0.5, color: "rgba(200, 25, 64, 0.68)" },
-        { offset: 1, color: "rgba(165, 16, 52, 0.0)" },
+        { offset: 0, color: "rgba(255, 42, 102, 0.94)" },
+        { offset: 0.52, color: "rgba(198, 24, 62, 0.72)" },
+        { offset: 1, color: "rgba(162, 14, 50, 0.0)" },
       ],
     }),
   });
 
   const waveMidRibbon = new Polygon({
     name: "wave-ribbon-mid",
-    points: buildWaveWedge(ox, oy, 21, 55, beamLen, { amp0: 110, amp1: 120, freq: 3.4, phase: 0.7 }),
+    points: buildWaveWedge(ox, oy, 29, 48, beamLen, { amp0: 24, amp1: 26, freq: 2.0, phase: 0.6 }),
     fill: Color.linear({
       from: [-0.45, -0.4],
-      to: [0.45, 0.42],
+      to: [0.46, 0.42],
       stops: [
-        { offset: 0, color: "rgba(255, 130, 168, 0.9)" },
-        { offset: 0.4, color: "rgba(228, 36, 82, 0.55)" },
+        { offset: 0, color: "rgba(255, 130, 168, 0.92)" },
+        { offset: 0.42, color: "rgba(228, 36, 82, 0.50)" },
         { offset: 1, color: "rgba(196, 21, 55, 0.0)" },
       ],
     }),
     blendMode: "add",
   });
 
-  // Bright tapering inner blush & white beams (hot near origin, soft fade to 0)
+  // Bright crisp white-pink spine
   const innerBlushBeam = new Polygon({
     name: "beam-inner-blush",
-    points: buildWaveWedge(ox, oy, 29, 48, beamLen, { amp0: 68, amp1: 72, freq: 3.0, phase: 2.1 }),
+    points: buildWaveWedge(ox, oy, 32, 45, beamLen, { amp0: 15, amp1: 16, freq: 2.0, phase: 1.8 }),
     fill: Color.linear({
       from: [-0.48, -0.42],
       to: [0.46, 0.4],
       stops: [
-        { offset: 0, color: "rgba(255, 255, 255, 0.96)" },
-        { offset: 0.4, color: "rgba(255, 196, 214, 0.7)" },
+        { offset: 0, color: "rgba(255, 255, 255, 0.98)" },
+        { offset: 0.45, color: "rgba(255, 196, 214, 0.76)" },
         { offset: 1, color: "rgba(255, 110, 152, 0.0)" },
       ],
     }),
@@ -482,67 +667,103 @@ export default makeScene("reference-recreation", function* (view) {
 
   const coreWhiteBeam = new Polygon({
     name: "beam-core-white",
-    points: buildWaveWedge(ox, oy, 33, 43, beamLen, { amp0: 36, amp1: 42, freq: 2.8, phase: 0.4 }),
+    points: buildWaveWedge(ox, oy, 35.5, 42, beamLen, { amp0: 8, amp1: 9, freq: 1.8, phase: 0.4 }),
     fill: Color.linear({
       from: [-0.48, -0.42],
       to: [0.46, 0.4],
       stops: [
-        { offset: 0, color: "rgba(255, 255, 255, 0.98)" },
-        { offset: 0.5, color: "rgba(255, 240, 246, 0.74)" },
+        { offset: 0, color: "rgba(255, 255, 255, 1.0)" },
+        { offset: 0.55, color: "rgba(255, 240, 246, 0.80)" },
         { offset: 1, color: "rgba(255, 185, 208, 0.0)" },
       ],
     }),
     blendMode: "add",
   });
 
-  // Razor-thin hairline white rays slicing out from the starburst
+  // Translucent optical bokeh discs along the beam axis
+  const bokehLarge = new Circle({
+    name: "bokeh-large",
+    x: ox + 215,
+    y: oy + 265,
+    radius: 350,
+    fill: "rgba(255, 110, 170, 0.07)",
+    stroke: "rgba(255, 170, 210, 0.14)",
+    lineWidth: 2,
+    blendMode: "add",
+  });
+  const bokehMid = new Circle({
+    name: "bokeh-mid",
+    x: ox - 10,
+    y: oy + 98,
+    radius: 126,
+    fill: "rgba(255, 140, 195, 0.14)",
+    stroke: "rgba(255, 210, 230, 0.22)",
+    lineWidth: 1.5,
+    blendMode: "add",
+  });
+  const bokehSmall = new Circle({
+    name: "bokeh-small",
+    x: ox + 218,
+    y: oy - 24,
+    radius: 48,
+    fill: "rgba(255, 125, 185, 0.2)",
+    blendMode: "add",
+  });
+
+  // Just 2 razor-thin straight white hairline rays flanking the beam (matching ref_t4.00.png)
   const hairlineTop = new Line({
     name: "ray-hairline-top",
     from: [ox, oy],
-    to: [ox + Math.cos((64 * Math.PI) / 180) * beamLen, oy + Math.sin((64 * Math.PI) / 180) * beamLen],
-    stroke: "rgba(255, 255, 255, 0.82)",
+    to: [
+      ox + Math.cos((64 * Math.PI) / 180) * beamLen,
+      oy + Math.sin((64 * Math.PI) / 180) * beamLen,
+    ],
+    stroke: "rgba(255, 255, 255, 0.85)",
     lineWidth: 2,
     blendMode: "add",
   });
   const hairlineBottom = new Line({
     name: "ray-hairline-bottom",
     from: [ox, oy],
-    to: [ox + Math.cos((19 * Math.PI) / 180) * beamLen, oy + Math.sin((19 * Math.PI) / 180) * beamLen],
-    stroke: "rgba(255, 255, 255, 0.78)",
+    to: [
+      ox + Math.cos((16 * Math.PI) / 180) * beamLen,
+      oy + Math.sin((16 * Math.PI) / 180) * beamLen,
+    ],
+    stroke: "rgba(255, 255, 255, 0.82)",
     lineWidth: 2,
     blendMode: "add",
   });
 
-  // Anime radial speedlines bursting out from the starburst origin
-  const speedlineAngles = [7, 13, 22, 27, 36, 46, 54, 61, 70, 82];
-  const speedlines = speedlineAngles.map(
-    (deg, idx) =>
-      new Line({
-        name: `anime-speedline-${idx + 1}`,
-        from: [ox, oy],
-        to: [
-          ox + Math.cos((deg * Math.PI) / 180) * beamLen,
-          oy + Math.sin((deg * Math.PI) / 180) * beamLen,
-        ],
-        stroke: idx % 2 === 0 ? "rgba(255, 255, 255, 0.88)" : "rgba(255, 160, 200, 0.55)",
-        lineWidth: idx % 3 === 0 ? 3 : 1.5,
-        opacity: 0.75,
-        blendMode: "add",
-      }),
-  );
-
-  // Hero anamorphic starburst flare (tight, crisp, needle-sharp streaks)
+  // Tight, crisp anamorphic starburst flare (hidden until exact handoff from pointerFlare at 3.67s)
   const flare = new LensFlare({
     name: "starburst-flare",
     x: ox,
     y: oy,
-    radius: 320,
+    radius: 300,
     color: "#ff2a85",
     coreColor: "#ffffff",
-    intensity: 1.25,
-    horizontalStreak: 1.35,
-    verticalStreak: 1.05,
-    streakSharpness: 76,
+    intensity: 1.32,
+    opacity: 0,
+    horizontalStreak: 1.38,
+    verticalStreak: 1.08,
+    streakSharpness: 78,
+    blendMode: "add",
+  });
+
+  // Pre-cut ignition flare anchored directly to the pointer tip so the pointer
+  // visibly ignites and converts into the starburst flare as it plunges to (ox, oy).
+  const pointerFlare = new LensFlare({
+    name: "pointer-ignition-flare",
+    x: () => pointer.position.x(),
+    y: () => pointer.position.y(),
+    radius: 60,
+    color: "#ff2a85",
+    coreColor: "#ffffff",
+    intensity: 0,
+    opacity: 0,
+    horizontalStreak: 1.38,
+    verticalStreak: 1.08,
+    streakSharpness: 78,
     blendMode: "add",
   });
 
@@ -551,7 +772,7 @@ export default makeScene("reference-recreation", function* (view) {
     opacity: 0,
     children: [
       darkBackdrop,
-      beamAmbientGlow,
+      originBloom,
       waveTopRibbon,
       waveBottomRibbon,
       waveMidRibbon,
@@ -560,21 +781,10 @@ export default makeScene("reference-recreation", function* (view) {
       bokehLarge,
       bokehMid,
       bokehSmall,
-      ...speedlines,
       hairlineTop,
       hairlineBottom,
       flare,
     ],
-  });
-
-  // Brief bright flash veil for the ignition impact + fade-out curtain for the end
-  const flashVeil = new Rect({
-    name: "ignition-flash",
-    width: 2400,
-    height: 1400,
-    fill: "#ffe4ee",
-    opacity: 0,
-    blendMode: "add",
   });
 
   const blackOut = new Rect({
@@ -585,25 +795,41 @@ export default makeScene("reference-recreation", function* (view) {
     opacity: 0,
   });
 
-  view.add(finaleGroup, flashVeil, blackOut);
+  view.add(finaleGroup, pointerFlare, blackOut);
 
-  // Beat 1 & 2: Keyhole circle rises into center, stem drops down, pointer launches out
-  // along one continuous arc to the top-right corner of the square while flowers sway gently.
+  // ---------------------------------------------------------------------------
+  // CHOREOGRAPHY (timestamps aligned directly with refrence.mp4)
+  // ---------------------------------------------------------------------------
+  // 0.00 -> 2.68s: Keyhole forms cleanly, pointer sweeps down & arcs to TopRight hinge
   yield* all(
-    play(pathDur + launchAt, (time) => {
+    play(2.68, (time) => {
       for (let i = 0; i < flowers.length; i++) {
-        flowers[i].rotation.z(Math.sin(time * (0.9 + i * 0.14) + i * 1.1) * (1.8 + (i % 2) * 0.8));
+        flowers[i].rotation.z(Math.sin(time * (0.85 + i * 0.12) + i * 1.1) * (1.2 + (i % 2) * 0.5));
       }
     }),
-    keyholeCircleTL.position.y(-50, 0.5, Easing.easeOutBack),
-    keyholeCircleBR.position.y(-50, 0.5, Easing.easeOutBack),
-    delay(rectStart, keyholeStemTL.height(50, rectDur, Easing.easeInCubic)),
-    delay(rectStart, keyholeStemBR.height(50, rectDur, Easing.easeInCubic)),
+    // Circle pops in cleanly right after t=0.00s so t=0.00 is pure crimson square
     delay(
-      launchAt,
+      0.06,
+      all(
+        keyholeShadowTL.opacity(1, 0.22, Easing.easeOutCubic),
+        keyholeShadowBR.opacity(1, 0.22, Easing.easeOutCubic),
+        keyholeShadowTL.scale(1, 0.34, Easing.easeOutBack),
+        keyholeShadowBR.scale(1, 0.34, Easing.easeOutBack),
+        keyholeCircleTL.opacity(1, 0.18, Easing.easeOutCubic),
+        keyholeCircleBR.opacity(1, 0.18, Easing.easeOutCubic),
+        keyholeCircleTL.scale(1, 0.34, Easing.easeOutBack),
+        keyholeCircleBR.scale(1, 0.34, Easing.easeOutBack),
+      ),
+    ),
+    // Stem drops smoothly down starting around 0.88s so it matches ref_t1.00/t1.25
+    delay(0.88, keyholeStemTL.height(50, 0.48, Easing.easeInOutCubic)),
+    delay(0.88, keyholeStemBR.height(50, 0.48, Easing.easeInOutCubic)),
+    // Pointer glides in one single continuous unbroken arc from stem to TopRight hinge
+    delay(
+      1.22,
       all(
         pointer.opacity(1, 0.05),
-        pointer.followPath(pointerPath, pathDur, {
+        pointer.followPath(pointerFullPath, 1.46, {
           ease: Easing.easeInOutSine,
           orient: true,
           angleOffset: 90,
@@ -612,119 +838,106 @@ export default makeScene("reference-recreation", function* (view) {
     ),
   );
 
-  // Beat 3: Soft impact glow + fluid hinge split around top-right corner
-  flashVeil.opacity(0.28);
+  // 2.68 -> 3.67s: ONE continuous slow-to-fast acceleration (easeInCubic) from the moment
+  // the box cracks open all the way until the starburst transition — never slows down!
+  // Both triangles rotate through a full sweeping open turn and stretch past the frame edge,
+  // while Morph (trackFrom: true) carries that live motion directly into the starburst ribbons.
   yield* all(
-    flashVeil.opacity(0, 0.22, Easing.easeOutCubic),
-    topLeftHalfRef().rotation.z(66, 0.42, Easing.easeOutCubic),
-    bottomRightHalfRef().rotation.z(-66, 0.42, Easing.easeOutCubic),
+    box.position([ox, oy], 0.99, Easing.easeInCubic),
+    box.scale([9.6, 6.8], 0.99, Easing.easeInCubic),
+    topLeftHalfRef().rotation.z(142, 0.99, Easing.easeInCubic),
+    bottomRightHalfRef().rotation.z(-156, 0.99, Easing.easeInCubic),
+    pointer.position([ox, oy], 0.99, Easing.easeInCubic),
+    pointer.rotation.z(212, 0.99, Easing.easeInCubic),
+    delay(0.68, keyholeShadowTL.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.68, keyholeShadowBR.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.68, keyholeCircleTL.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.68, keyholeCircleBR.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.68, keyholeStemTL.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.68, keyholeStemBR.opacity(0, 0.16, Easing.easeOutCubic)),
+    delay(0.71, pointer.scale(0.08, 0.28, Easing.easeInCubic)),
+    delay(0.73, transitionVeil.opacity(1, 0.26, Easing.easeInQuad)),
+    delay(
+      0.77,
+      all(
+        pointerFlare.opacity(1, 0.3, Easing.easeOutQuad),
+        pointerFlare.radius(355, 0.22, Easing.easeOutExpo),
+        pointerFlare.intensity(1.9, 0.22, Easing.easeOutExpo),
+      ),
+    ),
+    delay(0.95, finaleGroup.opacity(1, 0.2, Easing.easeOutQuad)),
+    delay(0.93, pointer.opacity(0, 0.06, Easing.easeInQuad)),
   );
 
-  // Quick breathing beat before the continuous spotlight sweep
-  yield* waitFor(0.08);
+  // 3.67s: Exact single-flare handoff (pointerFlare -> flare) onto the live starburst ribbons
+  topLeftTri.opacity(1);
+  bottomRightTri.opacity(1);
+  view.background("#040108");
+  flowerBackdrop.opacity(0);
+  box.opacity(0);
+  pointer.opacity(0);
+  pointerFlare.opacity(0);
+  flare.opacity(1);
+  finaleGroup.opacity(1);
+  flare.radius(355);
+  flare.intensity(1.9);
 
-  // Beat 3.5: Butterfly sweeps its hinge directly onto the starburst origin while the
-  // keyhole cutout fades out and the two half-triangles seamlessly become the wave ribbons!
-  finaleGroup.opacity(0);
-  finaleGroup.scale(1);
+  // 3.60 -> 5.30s: Clean starburst hold with smooth undulating S-curves
   yield* all(
-    box.position([ox, oy], 0.32, Easing.easeInOutCubic),
-    box.scale(5.0, 0.32, Easing.easeInOutCubic),
-    topLeftHalfRef().rotation.z(104, 0.32, Easing.easeInOutCubic),
-    bottomRightHalfRef().rotation.z(-122, 0.32, Easing.easeInOutCubic),
-    pointer.position([ox, oy], 0.32, Easing.easeInOutCubic),
-    pointer.scale(0.14, 0.32, Easing.easeInOutCubic),
-    keyholeCircleTL.opacity(0, 0.16, Easing.easeOutCubic),
-    keyholeCircleBR.opacity(0, 0.16, Easing.easeOutCubic),
-    keyholeStemTL.opacity(0, 0.16, Easing.easeOutCubic),
-    keyholeStemBR.opacity(0, 0.16, Easing.easeOutCubic),
-    delay(0.12, pointer.opacity(0, 0.18, Easing.easeOutCubic)),
-    delay(0.08, flowerBackdrop.opacity(0, 0.22, Easing.easeOutCubic)),
-    delay(0.12, finaleGroup.opacity(1, 0.2, Easing.easeOutCubic)),
-    delay(0.2, box.opacity(0, 0.14, Easing.easeOutCubic)),
-  );
-
-  // Beat 4: Starburst bloom, soft damped micro-shake & triangles morphing smoothly into waves
-  view.background("#04010c");
-  flashVeil.opacity(0.45);
-  flare.radius(370);
-  flare.intensity(1.85);
-
-  yield* all(
-    flashVeil.opacity(0, 0.3, Easing.easeOutCubic),
-    flare.radius(300, 0.36, Easing.easeOutExpo),
-    play(1.65, (time) => {
-      // Smooth wave amplitude ramp (0 -> 1) so the straight triangle edges melt into fluid waves
-      const waveRamp = Math.min(1, time / 0.45);
+    flare.radius(300, 0.25, Easing.easeOutExpo),
+    play(1.7, (time) => {
+      const waveRamp = Math.min(1, 0.85 + time / 0.2);
       const easedWave = 1 - Math.pow(1 - waveRamp, 3);
 
-      // Punchy damped camera micro-shake on impact (settles cleanly to 0,0)
-      if (time < 0.24) {
-        const decay = 1 - time / 0.24;
-        const mag = 12 * decay * decay;
-        view.camera.position.x(Math.sin(time * 95) * mag);
-        view.camera.position.y(Math.cos(time * 112) * mag * 0.75);
-      } else {
-        view.camera.position.x(0);
-        view.camera.position.y(0);
-      }
-
-      // Smoothly undulate the filled tapering crimson wave ribbons (starting straight like the triangles)
       waveTopRibbon.setPoints(
-        buildWaveWedge(ox, oy, 56, 78, beamLen, {
-          amp0: 135 * easedWave,
-          amp1: 75 * easedWave,
-          freq: 4.2,
-          phase: time * 2.8,
+        buildWaveWedge(ox, oy, 62, 78, beamLen, {
+          amp0: 62 * easedWave,
+          amp1: 20 * easedWave,
+          freq: 3.1,
+          phase: time * 2.0,
         }),
       );
       waveBottomRibbon.setPoints(
-        buildWaveWedge(ox, oy, 0, 17, beamLen, {
-          amp0: 85 * easedWave,
-          amp1: 155 * easedWave,
-          freq: 4.0,
-          phase: 1.4 - time * 2.5,
+        buildWaveWedge(ox, oy, 6, 14.5, beamLen, {
+          amp0: 28 * easedWave,
+          amp1: 92 * easedWave,
+          freq: 3.4,
+          phase: 1.1 - time * 1.8,
         }),
       );
       waveMidRibbon.setPoints(
-        buildWaveWedge(ox, oy, 21, 55, beamLen, {
-          amp0: 110 * easedWave,
-          amp1: 120 * easedWave,
-          freq: 3.4,
-          phase: 0.7 + time * 2.2,
+        buildWaveWedge(ox, oy, 29, 48, beamLen, {
+          amp0: 24 * easedWave,
+          amp1: 26 * easedWave,
+          freq: 2.0,
+          phase: 0.6 + time * 1.5,
         }),
       );
       innerBlushBeam.setPoints(
-        buildWaveWedge(ox, oy, 29, 48, beamLen, {
-          amp0: 68 * easedWave,
-          amp1: 72 * easedWave,
-          freq: 3.0,
-          phase: 2.1 - time * 1.9,
+        buildWaveWedge(ox, oy, 32, 45, beamLen, {
+          amp0: 15 * easedWave,
+          amp1: 16 * easedWave,
+          freq: 2.0,
+          phase: 1.8 - time * 1.3,
         }),
       );
       coreWhiteBeam.setPoints(
-        buildWaveWedge(ox, oy, 33, 43, beamLen, {
-          amp0: 36 * easedWave,
-          amp1: 42 * easedWave,
-          freq: 2.8,
-          phase: 0.4 + time * 2.1,
+        buildWaveWedge(ox, oy, 35.5, 42, beamLen, {
+          amp0: 8 * easedWave,
+          amp1: 9 * easedWave,
+          freq: 1.8,
+          phase: 0.4 + time * 1.4,
         }),
       );
 
-      // Flickering anime speedline shimmer
-      for (let i = 0; i < speedlines.length; i++) {
-        const pulse = 0.45 + 0.55 * Math.abs(Math.sin(time * (7.5 + i * 1.3) + i * 1.7));
-        speedlines[i].opacity(pulse * (i % 2 === 0 ? 0.85 : 0.5));
-      }
-
-      const impactBoost = time < 0.25 ? (1 - time / 0.25) * 0.9 : 0;
-      const breath = 1 + Math.sin(time * 5.2) * 0.08;
-      flare.intensity((1.28 + impactBoost) * breath);
-      bokehLarge.scale(1 + Math.sin(time * 2.2) * 0.03);
-      bokehMid.position.y(oy + 100 + Math.sin(time * 2.6) * 8);
+      const impactBoost = time < 0.2 ? (1 - time / 0.2) * 0.38 : 0;
+      const breath = 1 + Math.sin(time * 4.2) * 0.05;
+      flare.intensity((1.32 + impactBoost) * breath);
+      bokehLarge.scale(1 + Math.sin(time * 2.0) * 0.025);
+      bokehMid.position.y(oy + 98 + Math.sin(time * 2.4) * 6);
     }),
   );
 
-  // Beat 5: Clean fade out to black matching the end of refrence.mp4
+  // 5.30 -> 5.70s: Smooth fade out to black
   yield* blackOut.opacity(1, 0.4, Easing.easeInQuad);
 });

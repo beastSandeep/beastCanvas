@@ -1,7 +1,14 @@
 import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
-import { SignalProp } from "../../animation/signal";
+import { CallableSignal, Signal, SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
-import { Color, SolidColorInput } from "../../core/Color";
+import {
+  Color,
+  FillInput,
+  Gradient,
+  LinearGradient,
+  RadialGradient,
+  SolidColorInput,
+} from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
@@ -37,6 +44,7 @@ uniform sampler2D uSurfaceTex;
 uniform int uHasSurfaceTex;
 uniform vec2 uTexRepeat;
 uniform float uOpacity;
+uniform int uPremultiply;
 
 out vec4 fragColor;
 
@@ -47,7 +55,7 @@ void main() {
   vec3 rgb = uHasSurfaceTex == 1
     ? texture(uSurfaceTex, vUv * uTexRepeat).rgb
     : tex.rgb;
-  fragColor = vec4(rgb, alpha);
+  fragColor = vec4(uPremultiply == 1 ? rgb * alpha : rgb, alpha);
 }
 `;
 
@@ -66,8 +74,8 @@ export interface TxtOptions extends ShapeOptions {
   lineHeight?: number;
   /** Horizontal text alignment for multi-line text (defaults to `"center"`). */
   textAlign?: CanvasTextAlign;
-  /** Solid text color or reactive getter (`() => ...`). Defaults to `"#ffffff"`. */
-  fill?: SignalProp<SolidColorInput>;
+  /** Solid color, `Color.linear(...)` / `Color.radial(...)` gradient, or reactive getter (`() => ...`). Defaults to `"#ffffff"`. */
+  fill?: SignalProp<FillInput>;
   /** Padding around text in pixels (defaults to `12`). */
   padding?: number;
   /** Vertical anchor (`0` = center, `-1` = bottom edge at `y = 0`, `1` = top edge at `y = 0`). */
@@ -121,10 +129,56 @@ function getTxtSharedGPU(ctx: GLContext): TxtSharedGPU {
   return cached;
 }
 
-function colorToCSS(color: SolidColorInput): string {
-  if (typeof color === "string") return color;
-  const [r, g, b, a] = Color.toRGBA(color);
+function rgbaToCSS(rgba: [number, number, number, number]): string {
+  const [r, g, b, a] = rgba;
   return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
+}
+
+function colorToCSS(color: SolidColorInput): string {
+  return rgbaToCSS(Color.toRGBA(color));
+}
+
+function fillCacheKey(fill: FillInput): string {
+  if (fill instanceof LinearGradient) {
+    const stops = fill.stops
+      .map((s) => `${s.offset.toFixed(3)}:${rgbaToCSS(s.color)}`)
+      .join(",");
+    return `lin:${fill.from[0].toFixed(3)},${fill.from[1].toFixed(3)}->${fill.to[0].toFixed(3)},${fill.to[1].toFixed(3)}|${stops}`;
+  }
+  if (fill instanceof RadialGradient) {
+    const stops = fill.stops
+      .map((s) => `${s.offset.toFixed(3)}:${rgbaToCSS(s.color)}`)
+      .join(",");
+    return `rad:${fill.center[0].toFixed(3)},${fill.center[1].toFixed(3)}:${fill.radius.toFixed(3)}|${stops}`;
+  }
+  return colorToCSS(fill as SolidColorInput);
+}
+
+function fillToCanvasStyle(
+  c2d: CanvasRenderingContext2D,
+  fill: FillInput,
+  w: number,
+  h: number,
+): string | CanvasGradient {
+  if (fill instanceof LinearGradient) {
+    // Convert normalized [-0.5..0.5] (+Y up) to Canvas2D pixel coords (+Y down)
+    const x0 = (0.5 + fill.from[0]) * w;
+    const y0 = (0.5 - fill.from[1]) * h;
+    const x1 = (0.5 + fill.to[0]) * w;
+    const y1 = (0.5 - fill.to[1]) * h;
+    const g = c2d.createLinearGradient(x0, y0, x1, y1);
+    for (const s of fill.stops) g.addColorStop(s.offset, rgbaToCSS(s.color));
+    return g;
+  }
+  if (fill instanceof RadialGradient) {
+    const cx = (0.5 + fill.center[0]) * w;
+    const cy = (0.5 - fill.center[1]) * h;
+    const r = Math.max(1, fill.radius * Math.max(w, h));
+    const g = c2d.createRadialGradient(cx, cy, 0, cx, cy, r);
+    for (const s of fill.stops) g.addColorStop(s.offset, rgbaToCSS(s.color));
+    return g;
+  }
+  return colorToCSS(fill as SolidColorInput);
 }
 
 /**
@@ -138,7 +192,14 @@ function colorToCSS(color: SolidColorInput): string {
  * - Motion Canvas-style `anchorX` / `anchorY`
  */
 export class Txt extends Shape {
-  private _text: SignalProp<string>;
+  /**
+   * Animatable text signal:
+   * - `txt.text()` reads current string
+   * - `txt.text("Hello!")` sets immediately
+   * - `yield* txt.text("Hello!", 0.6)` smoothly reveals/typewrites to the new string
+   */
+  readonly text: CallableSignal<string, this>;
+  private reactiveText: (() => string) | null = null;
   fontSize: number;
   fontWeight: number | string;
   fontFamily: string;
@@ -161,7 +222,17 @@ export class Txt extends Shape {
 
   constructor(options: TxtOptions = {}) {
     super(options);
-    this._text = options.text ?? "Text";
+    const optText = options.text ?? "Text";
+    let initialText: string;
+    if (typeof optText === "function") {
+      this.reactiveText = optText;
+      initialText = optText();
+    } else {
+      initialText = optText;
+    }
+    this.text = new Signal<string>(initialText, (_a, b, t) =>
+      t >= 1 ? b : b.slice(0, Math.floor(clamp01(t) * b.length)),
+    ).accessor(this);
     this.fontSize = options.fontSize ?? 48;
     this.fontWeight = options.fontWeight ?? 700;
     this.fontFamily = options.fontFamily ?? "Inter, Roboto, system-ui, sans-serif";
@@ -237,12 +308,11 @@ export class Txt extends Shape {
     return Array.from(families).sort((a, b) => a.localeCompare(b));
   }
 
-  get text(): string {
-    return typeof this._text === "function" ? this._text() : this._text;
-  }
-
-  set text(value: SignalProp<string>) {
-    this._text = value;
+  override syncReactiveProps(): void {
+    super.syncReactiveProps();
+    if (this.reactiveText) {
+      this.text(this.reactiveText());
+    }
   }
 
   get fillOpacity(): number {
@@ -280,7 +350,7 @@ export class Txt extends Shape {
    * positioned cleanly side-by-side so you can stagger them with `sequence(...)`.
    */
   split(): Txt[] {
-    const str = this.text;
+    const str = this.text();
     const chars = Array.from(str);
 
     const measureCanvas = this.canvas2d ?? document.createElement("canvas");
@@ -314,13 +384,16 @@ export class Txt extends Shape {
   }
 
   private ensureTexture(ctx: GLContext): void {
-    const str = this.text;
-    const cssFill = colorToCSS(this.fill() as SolidColorInput);
+    const str = this.text();
+    const rawFill = this.fill();
+    const fillKey = fillCacheKey(rawFill);
+    const strokeFallbackCSS =
+      rawFill instanceof Gradient ? rgbaToCSS(rawFill.stops[0].color) : colorToCSS(rawFill);
     const cssStroke = this.lineWidth > 0 ? colorToCSS(this.stroke()) : "";
     const fillOp = Math.max(0, Math.min(1, this.fillOpacity));
     const strokeProg = Math.max(0, Math.min(1, this.strokeProgress));
     const writeProg = Math.max(0, Math.min(1, this.writeProgress));
-    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${cssFill}|${cssStroke}|${this.lineWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
+    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${fillKey}|${cssStroke}|${this.lineWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -353,6 +426,8 @@ export class Txt extends Shape {
     c2d.textAlign = this.textAlign;
     c2d.textBaseline = "middle";
 
+    const fillStyle = fillToCanvasStyle(c2d, rawFill, this.logicalW, this.logicalH);
+
     const anchorXPos =
       this.textAlign === "left" || this.textAlign === "start"
         ? pad
@@ -380,7 +455,7 @@ export class Txt extends Shape {
         const lagSpan = totalChars <= 1 ? 0 : 0.55;
         const charSpan = 1 - lagSpan;
         const perimeter = this.fontSize * 6.5;
-        const activeStrokeColor = cssStroke || cssFill;
+        const activeStrokeColor = cssStroke || strokeFallbackCSS;
         const activeStrokeWidth = this.lineWidth > 0 ? this.lineWidth : Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
 
         c2d.save();
@@ -418,7 +493,7 @@ export class Txt extends Shape {
           if (fillP > 0.005) {
             c2d.save();
             c2d.globalAlpha = fillP;
-            c2d.fillStyle = cssFill;
+            c2d.fillStyle = fillStyle;
             c2d.fillText(ch, gx, y);
             c2d.restore();
           }
@@ -446,7 +521,7 @@ export class Txt extends Shape {
       if (fillOp > 0.001) {
         c2d.save();
         c2d.globalAlpha = fillOp;
-        c2d.fillStyle = cssFill;
+        c2d.fillStyle = fillStyle;
         c2d.fillText(line, anchorXPos, y);
         c2d.restore();
       }
@@ -492,6 +567,7 @@ export class Txt extends Shape {
       uHasSurfaceTex: hasSurfaceTex ? 1 : 0,
       uTexRepeat: this.fillTextureRepeat,
       uOpacity: worldOpacity,
+      uPremultiply: this.blendMode === "difference" ? 1 : 0,
     });
 
     vao.bind();
@@ -507,7 +583,7 @@ export class Txt extends Shape {
     duration = 1.1,
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
-    if (nextText !== undefined) this.text = nextText;
+    if (nextText !== undefined) this.text(nextText);
     if (this.lineWidth <= 0) {
       this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
     }
@@ -541,15 +617,15 @@ export class Txt extends Shape {
 
   /** Fluent character-by-character typewriter reveal directly on `Txt`. */
   *typewriter(nextText?: string, duration = 1.0): ThreadGenerator {
-    const full = nextText ?? this.text;
+    const full = nextText ?? this.text();
     let elapsed = 0;
     while (elapsed < duration) {
       const p = clamp01(elapsed / Math.max(1e-6, duration));
       const count = Math.floor(full.length * p);
-      this.text = full.slice(0, count);
+      this.text(full.slice(0, count));
       elapsed += yield;
     }
-    this.text = full;
+    this.text(full);
   }
 
   /** Fluent animated numeric counter directly on `Txt`. */
@@ -563,9 +639,9 @@ export class Txt extends Shape {
     let elapsed = 0;
     while (elapsed < duration) {
       const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.text = format(lerp(from, to, p));
+      this.text(format(lerp(from, to, p)));
       elapsed += yield;
     }
-    this.text = format(to);
+    this.text(format(to));
   }
 }

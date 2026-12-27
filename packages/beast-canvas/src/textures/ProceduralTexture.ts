@@ -206,6 +206,14 @@ export abstract class ProceduralTexture {
       this._program = ctx.program(PROCEDURAL_VERT, this.getFragmentShader());
     }
 
+    // Save caller framebuffer & state BEFORE creating/resizing _fbo (Framebuffer.resize binds null)
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    const prevActiveTex = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
+    const prevBlend = gl.isEnabled(gl.BLEND);
+    const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
+    const prevCull = gl.isEnabled(gl.CULL_FACE);
+
     if (!this._fbo) {
       this._fbo = new Framebuffer(ctx, {
         width: this._width,
@@ -228,38 +236,19 @@ export abstract class ProceduralTexture {
     const softness = Math.max(0.0001, this.softness());
     const extraUniforms = this.getUniforms();
 
-    const sig = JSON.stringify([
-      this._width,
-      this._height,
-      scale,
-      seed,
-      this._offset[0],
-      this._offset[1],
-      speed,
-      contrast,
-      brightness,
-      threshold,
-      softness,
-      this._invert,
-      this._wrap,
-      extraUniforms,
-    ]);
+    let sig = `${this._width}|${this._height}|${scale}|${seed}|${this._offset[0]}|${this._offset[1]}|${speed}|${contrast}|${brightness}|${threshold}|${softness}|${this._invert ? 1 : 0}|${this._wrap}`;
+    for (const key in extraUniforms) {
+      sig += `|${key}:${String(extraUniforms[key])}`;
+    }
 
     const animated = speed !== 0;
     const needsRender =
       this._dirty || sig !== this._lastSignature || (animated && timeSeconds !== this._lastTime);
 
     if (!needsRender && this._fbo.texture) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
       return this._fbo.texture;
     }
-
-    // Save current WebGL framebuffer and state so calling this mid-render is safe
-    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const prevViewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
-    const prevActiveTex = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
-    const prevBlend = gl.isEnabled(gl.BLEND);
-    const prevDepth = gl.isEnabled(gl.DEPTH_TEST);
-    const prevCull = gl.isEnabled(gl.CULL_FACE);
 
     // Unbind texture units 0 and 1 before drawing into _fbo to prevent WebGL2 feedback loops
     gl.activeTexture(gl.TEXTURE1);

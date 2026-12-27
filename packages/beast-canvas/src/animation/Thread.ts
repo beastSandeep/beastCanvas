@@ -16,6 +16,17 @@ function isGenerator(value: unknown): value is ThreadGenerator {
   );
 }
 
+export type DaemonThreadGenerator = ThreadGenerator & { __daemon?: boolean };
+
+/**
+ * Marks a generator as a background/daemon task (e.g. `duration: Infinity` ambient float)
+ * so parent threads finish as soon as the main scene and non-daemon children complete.
+ */
+export function markDaemon(gen: ThreadGenerator): ThreadGenerator {
+  (gen as DaemonThreadGenerator).__daemon = true;
+  return gen;
+}
+
 /**
  * Cooperative animation thread driving a `ThreadGenerator` and any parallel
  * child threads forked via `yield generator`.
@@ -26,14 +37,19 @@ export class Thread {
   private started = false;
   private mainDone = false;
   private cancelled = false;
+  readonly daemon: boolean;
 
   constructor(taskOrFactory: ThreadGenerator | (() => ThreadGenerator)) {
     this.generator = typeof taskOrFactory === "function" ? taskOrFactory() : taskOrFactory;
+    this.daemon = Boolean((this.generator as DaemonThreadGenerator).__daemon);
   }
 
-  /** True when the main generator and all forked parallel child threads have completed. */
+  /** True when the main generator and all non-daemon parallel child threads have completed. */
   get finished(): boolean {
-    return this.cancelled || (this.mainDone && this.children.length === 0);
+    return (
+      this.cancelled ||
+      (this.mainDone && (this.children.length === 0 || this.children.every((c) => c.daemon)))
+    );
   }
 
   /** Cancels this thread and all active child threads immediately. */

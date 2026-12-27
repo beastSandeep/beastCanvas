@@ -1,4 +1,5 @@
-import { clamp01, Easing, EasingFn, lerp } from "../animation/easing";
+import { Easing, EasingFn } from "../animation/easing";
+import { EasingInput, Interpolation } from "../animation/Interpolation";
 import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
@@ -118,10 +119,10 @@ export class Camera extends Transform {
     const from = this.depthOfField.focusDistance;
     let elapsed = 0;
     while (elapsed < duration) {
-      this.depthOfField.focusDistance = lerp(
+      this.depthOfField.focusDistance = Interpolation.lerp(
         from,
         Math.max(1, distance),
-        ease(clamp01(elapsed / Math.max(1e-6, duration))),
+        ease(Interpolation.clamp01(elapsed / Math.max(1e-6, duration))),
       );
       elapsed += yield;
     }
@@ -150,38 +151,63 @@ export class Camera extends Transform {
     y: number,
     z = this.position.z(),
     duration = 0.8,
-    ease: EasingFn = Easing.easeInOutCubic,
+    ease: EasingInput = Easing.easeInOutCubic,
   ): ThreadGenerator {
     const sx = this.position.x();
     const sy = this.position.y();
     const sz = this.position.z();
+    const fn = Interpolation.getEasing(ease);
     let elapsed = 0;
     while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.position.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
+      const p = fn(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.set(
+        Interpolation.lerp(sx, x, p),
+        Interpolation.lerp(sy, y, p),
+        Interpolation.lerp(sz, z, p),
+      );
       elapsed += yield;
     }
     this.position.set(x, y, z);
   }
 
-  /** Smoothly tweens `zoom` (orthographic) or `fov` (perspective) over `duration` seconds. */
+  /**
+   * Smoothly tweens `zoom` (orthographic) or `fov` (perspective) over `duration` seconds
+   * using logarithmic interpolation: `exp(lerp(log(z0), log(z1), t))`.
+   * Produces uniform perceived zoom speed across any zoom range.
+   */
   *zoomTo(
     value: number,
     duration = 0.8,
-    ease: EasingFn = Easing.easeInOutCubic,
+    ease: EasingInput = Easing.easeInOutCubic,
   ): ThreadGenerator {
     const isOrtho = this.projection === "orthographic";
-    const from = isOrtho ? this.zoom : this.fov;
+    const from = isOrtho ? Math.max(0.01, this.zoom) : Math.max(10, this.fov);
+    const target = isOrtho ? Math.max(0.01, value) : Math.max(10, Math.min(140, value));
+    const fn = Interpolation.getEasing(ease);
     let elapsed = 0;
     while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      const next = lerp(from, value, p);
+      const p = fn(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
+      const next = Interpolation.logLerp(from, target, p);
       if (isOrtho) this.zoom = Math.max(0.01, next);
       else this.fov = Math.max(10, Math.min(140, next));
       elapsed += yield;
     }
-    if (isOrtho) this.zoom = Math.max(0.01, value);
-    else this.fov = Math.max(10, Math.min(140, value));
+    if (isOrtho) this.zoom = target;
+    else this.fov = target;
+  }
+
+  /**
+   * Multiplies current zoom smoothly by `factor` using logarithmic interpolation
+   * (e.g. `yield* camera.zoomBy(2, 0.8)` zooms 2× closer cleanly).
+   */
+  *zoomBy(
+    factor: number,
+    duration = 0.8,
+    ease: EasingInput = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const safeFactor = Math.max(1e-4, factor);
+    const target = this.projection === "orthographic" ? this.zoom * safeFactor : this.fov / safeFactor;
+    yield* this.zoomTo(target, duration, ease);
   }
 
   /** Smoothly transitions the camera's lookAt target to `(x, y, z)`. */
@@ -198,8 +224,12 @@ export class Camera extends Transform {
     this.target = new Vector3(sx, sy, sz);
     let elapsed = 0;
     while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.target.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
+      const p = ease(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
+      this.target.set(
+        Interpolation.lerp(sx, x, p),
+        Interpolation.lerp(sy, y, p),
+        Interpolation.lerp(sz, z, p),
+      );
       elapsed += yield;
     }
     this.target.set(x, y, z);
@@ -211,7 +241,7 @@ export class Camera extends Transform {
     const by = this.position.y();
     let elapsed = 0;
     while (elapsed < duration) {
-      const raw = clamp01(elapsed / Math.max(1e-6, duration));
+      const raw = Interpolation.clamp01(elapsed / Math.max(1e-6, duration));
       const decay = (1 - raw) * (1 - raw);
       this.position.x(bx + Math.sin(raw * Math.PI * 12) * intensity * decay);
       this.position.y(by + Math.cos(raw * Math.PI * 15) * intensity * 0.7 * decay);
@@ -241,11 +271,19 @@ export class Camera extends Transform {
 
     let elapsed = 0;
     while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.position.set(lerp(sx, 0, p), lerp(sy, 0, p), lerp(sz, targetZ, p));
-      this.rotation.set(lerp(srx, 0, p), lerp(sry, 0, p), lerp(srz, 0, p));
-      this.zoom = lerp(szoom, 1, p);
-      this.fov = lerp(sfov, 45, p);
+      const p = ease(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
+      this.position.set(
+        Interpolation.lerp(sx, 0, p),
+        Interpolation.lerp(sy, 0, p),
+        Interpolation.lerp(sz, targetZ, p),
+      );
+      this.rotation.set(
+        Interpolation.lerp(srx, 0, p),
+        Interpolation.lerp(sry, 0, p),
+        Interpolation.lerp(srz, 0, p),
+      );
+      this.zoom = Interpolation.logLerp(szoom, 1, p);
+      this.fov = Interpolation.logLerp(sfov, 45, p);
       elapsed += yield;
     }
     this.position.set(0, 0, targetZ);
@@ -355,10 +393,10 @@ export class Camera extends Transform {
 
     let elapsed = 0;
     while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      const y = ((lerp(sYaw, yawDeg, p) * Math.PI) / 180);
-      const pt = (Math.max(-89, Math.min(89, lerp(sPitch, pitchDeg, p))) * Math.PI) / 180;
-      const r = lerp(sr, distance, p);
+      const p = ease(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
+      const y = ((Interpolation.lerp(sYaw, yawDeg, p) * Math.PI) / 180);
+      const pt = (Math.max(-89, Math.min(89, Interpolation.lerp(sPitch, pitchDeg, p))) * Math.PI) / 180;
+      const r = Interpolation.logLerp(sr, distance, p);
       const cp = Math.cos(pt);
       this.position.set(tx + r * cp * Math.sin(y), ty + r * Math.sin(pt), tz + r * cp * Math.cos(y));
       elapsed += yield;

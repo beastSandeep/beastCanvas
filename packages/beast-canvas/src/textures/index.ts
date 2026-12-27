@@ -25,3 +25,5 @@ export { MagicTexture } from "./MagicTexture";
 export type { MagicTextureOptions } from "./MagicTexture";
 export { WhiteNoiseTexture } from "./WhiteNoiseTexture";
 export type { WhiteNoiseTextureOptions } from "./WhiteNoiseTexture";
+export { PerlinNoiseTexture } from "./PerlinNoiseTexture";
+export type { PerlinNoiseTextureOptions } from "./PerlinNoiseTexture";

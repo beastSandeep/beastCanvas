@@ -4,6 +4,7 @@ import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
 import { VertexArray } from "../../core/VertexArray";
+import { toVec2, Vec2Like } from "../../core/vecLike";
 import { Shape, ShapeOptions } from "../Shape";
 
 const BEZIER_VERT = `#version 300 es
@@ -39,14 +40,14 @@ void main() {
 `;
 
 export interface BezierCurveOptions extends ShapeOptions {
-  /** Start point `[x, y]` in local space (defaults to `[-120, -40]`). */
-  p0?: [number, number];
-  /** First control handle `[x, y]` in local space (defaults to `[-50, 90]`). */
-  p1?: [number, number];
-  /** Second control handle `[x, y]` in local space (defaults to `[50, -90]`). */
-  p2?: [number, number];
-  /** End point `[x, y]` in local space (defaults to `[120, 40]`). */
-  p3?: [number, number];
+  /** Start point (`[x, y]`, `{ x, y }`, `Vector2`, or scalar). Defaults to `[-120, -40]`. */
+  p0?: Vec2Like;
+  /** First control handle. Defaults to `[-50, 90]`. */
+  p1?: Vec2Like;
+  /** Second control handle. Defaults to `[50, -90]`. */
+  p2?: Vec2Like;
+  /** End point. Defaults to `[120, 40]`. */
+  p3?: Vec2Like;
   /** Stroke thickness in pixels (defaults to `5`). */
   lineWidth?: number;
   /** Number of tessellated curve segments (defaults to `64`). */
@@ -115,10 +116,10 @@ export class BezierCurve extends Shape {
       ...options,
       stroke: options.stroke ?? "#33a6ff",
     });
-    this.p0 = options.p0 ? [options.p0[0], options.p0[1]] : [-120, -40];
-    this.p1 = options.p1 ? [options.p1[0], options.p1[1]] : [-50, 90];
-    this.p2 = options.p2 ? [options.p2[0], options.p2[1]] : [50, -90];
-    this.p3 = options.p3 ? [options.p3[0], options.p3[1]] : [120, 40];
+    this.p0 = options.p0 !== undefined ? toVec2(options.p0) : [-120, -40];
+    this.p1 = options.p1 !== undefined ? toVec2(options.p1) : [-50, 90];
+    this.p2 = options.p2 !== undefined ? toVec2(options.p2) : [50, -90];
+    this.p3 = options.p3 !== undefined ? toVec2(options.p3) : [120, 40];
     this.lineWidth = options.lineWidth ?? 5;
     this.segments = Math.max(4, Math.floor(options.segments ?? 64));
   }

@@ -1,6 +1,6 @@
 BEAST CANVAS - PENDING DOCS CHANGES (PLAIN TEXT LOG)
 =====================================================
-Updated: 2026-12-25 (APPLIED to docs-pug/ and rebuilt cleanly)
+Updated: 2026-12-27 (APPLIED to docs-pug/ and rebuilt cleanly)
 Purpose: Track all user-side API changes so docs-pug/ can be updated in one batch at the end.
 
 1. SIGNALS (Callable scalar & vector signals)
@@ -128,3 +128,129 @@ Purpose: Track all user-side API changes so docs-pug/ can be updated in one batc
    - Motion Canvas-style per-symbol API pages: /api/<module>/<Symbol>
    - Built by docs-pug/generate-api.js + docs-pug/api-symbols.js + docs-pug/build.js
    - Playground cleaned to keep only scene 19-reference-recreation.ts.
+
+10. COLOR ENGINE, GRADIENT INTERPOLATION, GRADIENT TEXT, MORPH & ERGONOMICS (2026-12-27)
+    - Color.ts (library-wide unified Color class; parseColor() delegates to Color.toRGBA()):
+        * Accepts new Color(r, g, b, a?) (auto-detects 0..1 or 0..255), #rgb/#rgba/#rrggbb/#rrggbbaa,
+          rgb()/rgba() (comma & space/slash syntax, %), hsl()/hsla(), hsv()/hsva(),
+          oklch(), oklab(), transparent, all 148 CSS named colors (NAMED_COLORS),
+          and nested color-mix(in srgb|hsl|oklch|oklab, ...).
+        * Conversion & inspection: .r/.g/.b/.a, .toRGBA(), .toRGB255(), .toHex(),
+          .toRGBString(), .toCSS(), .toHSL(), .toHSV(), .toOKLAB(), .toOKLCH(),
+          .luminance(), .contrastRatio(), .clone(), .equals(), Color.from().
+        * Signal-style tweening overloads on EVERY color-changing method on Color
+          (returns a new immutable Color when duration is omitted, or tweens in place
+          when duration is passed):
+          withAlpha(), saturate(), desaturate(), lighten(), darken(), hue(),
+          hueRotate() (true signed full-angle rotation including 360°/720°/-deg),
+          contrast(), brightness(), grayscale(), invert(), mix().
+        * createColorSignal() + attachColorTweenMethods() wired directly onto every
+          Shape's shape.fill.* and shape.stroke.* (plus shape.fillColor() helper).
+    - Gradient interpolation:
+        * Gradient.sampleAt(t, space), Gradient.lerp(a, b, t, space = "oklch"),
+          and Color.lerpFill(a, b, t, space = "oklch") supporting solid <-> solid,
+          gradient <-> gradient (including mismatched stop counts & angle/center),
+          and solid <-> gradient promotion.
+        * Wired into Shape.fill so yield* shape.fill(Color.linear(...), dur) animates smoothly.
+    - Txt.ts:
+        * Converted Txt.text to a callable signal (txt.text(), txt.text("Hi"), yield* txt.text("Hi", dur)).
+        * Added full Color.linear() and Color.radial() gradient text fill support (normalized via Color.toRGBA()).
+    - Morph.ts (NEW in animation/Morph.ts):
+        * Arc-length resampled, alignment-optimized shape-to-shape morphing supporting
+          Polygon, Rect, Circle, Triangle, Shape bbox fallback, and raw Vec2[] arrays.
+        * Includes live trackFrom: true option and auto-infers parent from from.parent in Morph.to().
+    - Studio.ts:
+        * Raised default maxMeasureSeconds from 20 to 120 seconds with a clear console.warn when hit.
+    - Playground:
+        * Added playground/src/scenes/20-color-showcase.ts (60-second motion-graphics & gradients film).
+
+11. INTERPOLATION CLASS & LOGARITHMIC CAMERA ZOOM (2026-12-27)
+    - Interpolation.ts (NEW in animation/Interpolation.ts):
+        * Centralized helpers: clamp, clamp01, lerp, logLerp (exp(lerp(log(a), log(b), t))),
+          inverseLerp, remap, smoothstep, angle (shortest-arc), vec2, vec3, value().
+        * Custom easing registry & builders: registerEasing(name, fn, derivative?),
+          getEasing(nameOrFn), listCustomEasings(), ease(t, easing), customEasing(),
+          bezier(), spring(), steps(), reverse(), mirror(), compose().
+        * Universal generator tween: Interpolation.tween(from, to, duration, onUpdate, { ease, mode: "linear"|"log"|"angle", onComplete }).
+    - Camera.ts:
+        * zoomTo() and reset() now use Interpolation.logLerp() for uniform perceptual zoom speed.
+        * Added Camera.zoomBy(factor, duration?, ease?) shorthand using logarithmic zoom.
+    - vecLike.ts (NEW in core/vecLike.ts):
+        * Types: Vec2Like, Vec3Like, Vec4Like
+        * Normalizers: toVec2 / vec2Like, toVec3 / vec3Like, toVec4 / vec4Like
+        * Type guards: isVec2Like, isVec3Like, isVec4Like
+
+12. shape.animate.random(), RANDOM PRESET & PERLIN NOISE (2026-12-27)
+    - procedural/state.ts / procedural/index.ts:
+        * Added deterministic Ken Perlin gradient noise (C² quintic fade):
+          perlinNoise1D(x, seed?), perlinNoise2D(x, y, seed?), and perlinFbm(...).
+    - textures/PerlinNoiseTexture.ts / textures/index.ts (NEW):
+        * Added GPU WebGL2 PerlinNoiseTexture extending ProceduralTexture with
+          octaves, lacunarity, roughness, distortion, and optional colorA/colorB ramp mapping.
+    - presets.ts / animation/index.ts:
+        * Added deterministic random(shape, options?) preset & shape.animate.random(options?)
+          backed by perlinNoise2D() (continuous silky motion, 100% reproducible on scrub & export).
+        * Supports duration (default Infinity when forked with yield),
+          range (Vec2Like shorthand, default full canvas ±960×±540) / rangeX / rangeY / rangeZ,
+          speed (default 0.5), ease (default Easing.easeInOutQuad, accepts any EasingInput),
+          scaleAmount, rotationAmount, opacityAmount,
+          seed (auto-hashed from shape.name), and fadeEdges.
+        * Usage:
+            yield glowA.animate.random(); // parallel, zero-config ambient float
+            yield glowA.animate.random({ duration: 60, range: [240, 150], speed: 0.25, scaleAmount: 0.14 });
+            yield* random(orb, { rangeX: 120, rangeY: 80, rotationAmount: 10, seed: 42 });
+    - Used on glowA & glowB in playground/src/scenes/20-color-showcase.ts.
+
+13. createRefArray() (2026-12-27)
+    - animation/signal.ts / animation/index.ts:
+        * Added ReferenceArray<T> and createRefArray<T>() (Motion Canvas style).
+        * Pass ref: dots directly inside loops, then use dots.length, dots[i],
+          dots.map(...), for..of, etc.
+
+14. ANTI-BANDING GRADIENT DITHERING (2026-12-27)
+    - Rect.ts, Circle.ts, Triangle.ts, Polygon.ts:
+        * Added permanent 1-LSB Interleaved Gradient Noise (IGN) dithering inside
+          each shape's inline GLSL gradient shader to eliminate visible 8-bit RGBA8
+          color banding on wide and dark gradients (zero extra passes, near-zero GPU cost).
+
+15. CLEAN PARALLEL play() PATTERN (2026-12-27)
+    - Preferred style when pairing continuous frame callbacks with sequential yield* tweens:
+        yield play(7.2, (t) => { /* continuous motion */ });
+        for (const p of presets) {
+          yield* shape.fill(p, 0.9);
+          yield* waitFor(0.9);
+        }
+      (Avoid wrapping sequential loops in all(..., (function* () { ... })()).)
+    - Cleaned up Beats 6 & 7 in playground/src/scenes/20-color-showcase.ts.
+
+16. PERLIN NOISE 2002 + WEBGPU COMPUTE, BLEND MODE "difference" & STUDIO FIXES (2026-12-27)
+    - procedural/state.ts / procedural/index.ts:
+        * Upgraded Perlin noise to official Ken Perlin Improved Noise (2002) with
+          PERLIN_PERM_256, buildPerlinPermTable(seed), C² quintic fade, unit-length
+          2D gradients scaled by √2, and new perlinNoise3D(x, y, z, seed?).
+    - textures/PerlinNoiseTexture.ts & textures/ProceduralTexture.ts:
+        * Fixed ProceduralTexture.render() saving prevFbo BEFORE creating/resizing
+          the offscreen Framebuffer (prevents MSAA blit from overwriting procedural textures).
+        * Replaced JSON.stringify signature check with a lightweight string key.
+        * Lowered PerlinNoiseTexture default backing size to 256×256, added 2D fast path
+          when z == 0, and cached colorA/colorB RGBA tuples.
+        * Added Blender-style callable NumberSignals `detail` (continuous fractional
+          octaves 1..8) and `w` (deterministic timeline time socket).
+        * Added WebGPU WGSL compute shader path (`PERLIN_NOISE_WGSL`, `@compute @workgroup_size(8, 8)`)
+          via initWebGPU(gpuCtx), dispatchComputeWebGPU(gpuCtx, time), and async computeWebGPU(gpuCtx, time).
+    - core/WebGPUContext.ts:
+        * Added optional mapAsync/getMappedRange/unmap, copyBufferToBuffer, and WebGPUBufferUsage.MAP_READ.
+    - animation/presets.ts:
+        * Switched shape.animate.random() to simple zero-allocation CPU seededNoise2D()
+          (no WebGPU, no per-seed permutation-table cache thrashing with many dots).
+    - shapes/Shape.ts, renderer/Renderer.ts, shapes/2D/Txt.ts:
+        * Added BlendMode `"difference"` (photographic negative inversion: `1 - dst` for white text).
+        * Added uPremultiply in Txt.ts when blendMode === "difference" for clean AA edges and fades.
+    - Studio modularization & daemon propagation:
+        * Extracted ui/studio/{types.ts, icons.ts, helpers.ts, styles.ts, dom.ts} from Studio.ts.
+        * Added markDaemon() in Thread.ts and propagated daemon flag in flow.ts all().
+    - Playground:
+        * Added playground/src/scenes/21-circumcircle.ts (moving circumcircle with black/white theme and floating dots).
+        * Upgraded playground/src/scenes/20-color-showcase.ts into 9 standalone beat generators,
+          added custom Shadertoy KaleidoscopeTexture, live sRGB vs OKLCH readouts, unified exitBeat()
+          cross-dissolves, and `"difference"` negative caption text.

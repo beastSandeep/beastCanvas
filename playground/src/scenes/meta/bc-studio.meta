@@ -1,7 +1,7 @@
 {
   "version": 1,
   "shared": {
-    "background": "#0b1120",
+    "background": "#141414",
     "size": [
       1920,
       1080
@@ -17,12 +17,12 @@
   },
   "rendering": {
     "fps": 60,
-    "scale": 1,
+    "scale": 2,
     "codec": "av1",
     "bitrateMbps": 25
   },
   "hud": {
-    "visible": true,
+    "visible": false,
     "grid": false,
     "safeArea": false,
     "nulls": false,
@@ -30,18 +30,18 @@
     "axes": false
   },
   "webgl": {
-    "msaaSamples": 2,
-    "depthTest": false,
+    "msaaSamples": 8,
+    "depthTest": true,
     "alphaBlend": true,
     "cullFace": false
   },
   "timeline": {
-    "zoom": 1,
+    "zoom": 0.497,
     "height": 136
   },
   "audio": {},
   "scenes": {
-    "reference-recreation": {
+    "color-showcase": {
       "timeEvents": {}
     }
   }

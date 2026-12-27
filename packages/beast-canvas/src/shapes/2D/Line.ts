@@ -2,6 +2,7 @@ import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
 import { SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
 import { Color, Vec2 } from "../../core/Color";
+import { toVec2, Vec2Like } from "../../core/vecLike";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
 import { Program } from "../../core/Program";
@@ -9,12 +10,12 @@ import { VertexArray } from "../../core/VertexArray";
 import { Shape, ShapeOptions } from "../Shape";
 
 export interface LineOptions extends ShapeOptions {
-  /** Start point `[x, y]` in local space (or reactive getter `() => [x, y]`). */
-  from?: SignalProp<Vec2>;
-  /** End point `[x, y]` in local space (or reactive getter `() => [x, y]`). */
-  to?: SignalProp<Vec2>;
-  /** Optional multi-point polyline (`[[-360, 60], [200, 60], [240, -60]]`). */
-  points?: Vec2[];
+  /** Start point (`[x, y]`, `{ x, y }`, `Vector2`, scalar, or reactive getter). */
+  from?: SignalProp<Vec2Like>;
+  /** End point (`[x, y]`, `{ x, y }`, `Vector2`, scalar, or reactive getter). */
+  to?: SignalProp<Vec2Like>;
+  /** Optional multi-point polyline accepting any `Vec2Like` entries. */
+  points?: Vec2Like[];
   /** Normalized start trim along path in `[0..1]` or reactive getter `() => ...` (defaults to `0`). */
   start?: SignalProp<number>;
   /** Normalized end progress along path in `[0..1]` or reactive getter `() => ...` (defaults to `1`). */
@@ -190,9 +191,19 @@ export class Line extends Shape {
       stroke: options.stroke ?? "#ffffff",
       lineWidth: options.lineWidth ?? 4,
     });
-    this._from = options.from ?? [-50, 0];
-    this._to = options.to ?? [50, 0];
-    this.points = options.points ? options.points.map((p) => [p[0], p[1]]) : null;
+    this._from =
+      typeof options.from === "function"
+        ? () => toVec2((options.from as () => Vec2Like)())
+        : options.from !== undefined
+          ? toVec2(options.from)
+          : [-50, 0];
+    this._to =
+      typeof options.to === "function"
+        ? () => toVec2((options.to as () => Vec2Like)())
+        : options.to !== undefined
+          ? toVec2(options.to)
+          : [50, 0];
+    this.points = options.points ? options.points.map((p) => toVec2(p)) : null;
     this._start = options.start ?? 0;
     this._end = options.end ?? 1;
     this.lineDash = options.lineDash ?? null;

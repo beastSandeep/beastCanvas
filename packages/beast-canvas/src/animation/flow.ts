@@ -1,5 +1,5 @@
 import { clamp01, Easing, EasingFn, lerp } from "./easing";
-import { Thread, ThreadGenerator } from "./Thread";
+import { DaemonThreadGenerator, markDaemon, Thread, ThreadGenerator } from "./Thread";
 
 export type { ThreadGenerator, ThreadYield } from "./Thread";
 
@@ -47,21 +47,24 @@ export function* delay(
  * Runs multiple generator animations in parallel until ALL of them (and any
  * child threads they fork via `yield`) finish. Safely ignores `undefined`/`null`/`false`.
  */
-export function* all(
+export function all(
   ...tasks: Array<ThreadGenerator | undefined | null | false>
 ): ThreadGenerator {
-  const threads = tasks
-    .filter((t): t is ThreadGenerator => Boolean(t))
-    .map((t) => new Thread(t))
-    .filter((th) => th.step(0));
-  while (threads.length > 0) {
-    const dt = yield;
-    for (let i = threads.length - 1; i >= 0; i--) {
-      if (!threads[i].step(dt)) {
-        threads.splice(i, 1);
+  const active = tasks.filter((t): t is ThreadGenerator => Boolean(t));
+  const allDaemon =
+    active.length > 0 && active.every((t) => Boolean((t as DaemonThreadGenerator).__daemon));
+  const gen = (function* (): ThreadGenerator {
+    const threads = active.map((t) => new Thread(t)).filter((th) => th.step(0));
+    while (threads.length > 0) {
+      const dt = yield;
+      for (let i = threads.length - 1; i >= 0; i--) {
+        if (!threads[i].step(dt)) {
+          threads.splice(i, 1);
+        }
       }
     }
-  }
+  })();
+  return allDaemon ? markDaemon(gen) : gen;
 }
 
 /**

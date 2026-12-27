@@ -110,11 +110,9 @@ export class GLContext {
 
   /** Clears color and depth buffers of the currently bound framebuffer. */
   clear(color: Color = [0, 0, 0, 1]): void {
-    if (typeof color === "string") {
-      color = parseColor(color);
-    }
+    const rgba = parseColor(color);
     const gl = this.gl;
-    gl.clearColor(color[0], color[1], color[2], color[3]);
+    gl.clearColor(rgba[0], rgba[1], rgba[2], rgba[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   }
 

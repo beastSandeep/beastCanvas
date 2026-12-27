@@ -3,7 +3,14 @@ import type { ShapeAnimateAPI } from "../animation/presets";
 import { CallableSignal, Signal, SignalProp } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
 import { BBox } from "../core/BBox";
-import { Color, FillInput, SolidColorInput } from "../core/Color";
+import {
+  attachColorTweenMethods,
+  Color,
+  ColorTweenMethods,
+  FillInput,
+  Gradient,
+  SolidColorInput,
+} from "../core/Color";
 import { GLContext } from "../core/GLContext";
 import { Material } from "../core/Material";
 import { Matrix4 } from "../core/math/Matrix";
@@ -22,6 +29,7 @@ export type BlendMode =
   | "subtract"
   | "darken"
   | "lighten"
+  | "difference"
   | "xor"
   | "source-in"
   | "source-out"
@@ -156,19 +164,21 @@ export abstract class Shape extends Node {
   }
 
   /**
-   * Animatable fill color/gradient signal:
+   * Animatable fill color/gradient signal with direct channel & perceptual tweens:
    * - `shape.fill()` reads
    * - `shape.fill("#38bdf8")` sets immediately
    * - `yield* shape.fill("#38bdf8", 0.5, ease)` tweens smoothly
+   * - `yield* shape.fill.hue(220, 0.6)` / `.saturate()` / `.contrast()` / `.r()` / `.g()` / `.mix()`
    */
-  readonly fill: CallableSignal<FillInput, this>;
+  readonly fill: CallableSignal<FillInput, this> & ColorTweenMethods;
   /**
-   * Animatable stroke color signal:
+   * Animatable stroke color signal with direct channel & perceptual tweens:
    * - `shape.stroke()` reads
    * - `shape.stroke("#ffffff")` sets immediately
    * - `yield* shape.stroke("#ffffff", 0.5, ease)` tweens smoothly
+   * - `yield* shape.stroke.hue(220, 0.6)` / `.saturate()` / `.contrast()` / `.r()` / `.g()` / `.mix()`
    */
-  readonly stroke: CallableSignal<SolidColorInput, this>;
+  readonly stroke: CallableSignal<SolidColorInput, this> & ColorTweenMethods;
   private reactiveFill: (() => FillInput) | null = null;
   private reactiveStroke: (() => SolidColorInput) | null = null;
   lineWidth: number;
@@ -197,21 +207,32 @@ export abstract class Shape extends Node {
       initialStroke = options.stroke ?? Color.rgba(0, 0, 0, 0);
     }
 
-    this.fill = new Signal<FillInput>(initialFill, (a, b, t) => {
-      const aSolid =
-        typeof a === "object" && a !== null && "stops" in a
-          ? Color.rgba(1, 1, 1, 1)
-          : (a as SolidColorInput);
-      const bSolid =
-        typeof b === "object" && b !== null && "stops" in b
-          ? Color.rgba(1, 1, 1, 1)
-          : (b as SolidColorInput);
-      return Color.lerp(aSolid, bSolid, t);
-    }).accessor(this);
+    const rawFillAccessor = new Signal<FillInput>(initialFill, (a, b, t) =>
+      Color.lerpFill(a, b, t, "oklch"),
+    ).accessor(this);
 
-    this.stroke = new Signal<SolidColorInput>(initialStroke, (a, b, t) =>
+    this.fill = attachColorTweenMethods(
+      rawFillAccessor,
+      () => {
+        const cur = rawFillAccessor();
+        return cur instanceof Gradient ? Color.rgba(1, 1, 1, 1) : Color.solid(cur);
+      },
+      (next) => {
+        rawFillAccessor(next);
+      },
+    );
+
+    const rawStrokeAccessor = new Signal<SolidColorInput>(initialStroke, (a, b, t) =>
       Color.lerp(a, b, t),
     ).accessor(this);
+
+    this.stroke = attachColorTweenMethods(
+      rawStrokeAccessor,
+      () => Color.solid(rawStrokeAccessor()),
+      (next) => {
+        rawStrokeAccessor(next);
+      },
+    );
 
     this.lineWidth = options.lineWidth ?? 0;
     this.blendMode = options.composite ?? options.blendMode ?? "normal";
@@ -496,6 +517,15 @@ export abstract class Shape extends Node {
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
     yield* this.stroke(target, duration, ease);
+  }
+
+  /** Returns this shape's current solid fill color as a `Color` instance (or its first stop if gradient). */
+  fillColor(): Color {
+    const cur = this.fill();
+    if (cur instanceof Gradient) {
+      return Color.rgba(...cur.stops[0].color);
+    }
+    return Color.solid(cur);
   }
 
   /** @deprecated Use `yield* shape.fill(target, duration, ease)` instead. */

@@ -23,6 +23,9 @@ export interface GPUTextureLike {
 
 export interface GPUBufferLike {
   destroy(): void;
+  mapAsync?(mode: number, offset?: number, size?: number): Promise<void>;
+  getMappedRange?(offset?: number, size?: number): ArrayBuffer;
+  unmap?(): void;
 }
 
 export interface GPUShaderModuleLike {
@@ -60,6 +63,13 @@ export interface GPURenderPassEncoderLike {
 
 export interface GPUCommandEncoderLike {
   beginComputePass?(descriptor?: { label?: string }): GPUComputePassEncoderLike;
+  copyBufferToBuffer?(
+    source: GPUBufferLike,
+    sourceOffset: number,
+    destination: GPUBufferLike,
+    destinationOffset: number,
+    size: number,
+  ): void;
   beginRenderPass(descriptor: {
     colorAttachments: Array<{
       view: GPUTextureViewLike;
@@ -113,6 +123,7 @@ export interface GPUNavigatorLike {
 
 /** Standard WebGPU bit flags (avoids depending on global `GPUBufferUsage` / `GPUTextureUsage`). */
 export const WebGPUBufferUsage = {
+  MAP_READ: 0x0001,
   COPY_SRC: 0x0004,
   COPY_DST: 0x0008,
   INDEX: 0x0010,

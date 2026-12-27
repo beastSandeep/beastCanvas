@@ -3,6 +3,7 @@ import { createNumberSignal, NumberSignal, SignalProp, Vec3Input } from "../anim
 import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
+import { toVec3, Vec3Like } from "../core/vecLike";
 import { Transform } from "../core/Transform";
 import type { Constraint } from "../procedural/constraints";
 import { EvaluationContext, seededNoise2D } from "../procedural/state";
@@ -27,10 +28,10 @@ export interface NodeOptions {
   rotationZ?: number;
   /** Shorthand alias for `rotationZ` in degrees. @default 0 */
   rotation?: number;
-  /** Uniform scale multiplier, `[sx, sy?, sz?]`, or 3D `Vector3`. @default 1 */
-  scale?: Vec3Input | Vector3;
-  /** Local pivot (`[px, py?, pz?]`, uniform `number`, or `Vector3`) around which rotation and scaling occur. @default (0, 0, 0) */
-  pivot?: Vec3Input | Vector3;
+  /** Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. @default 1 */
+  scale?: Vec3Like;
+  /** Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. @default (0, 0, 0) */
+  pivot?: Vec3Like;
   /** Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. @default 1 */
   opacity?: SignalProp<number>;
   /** Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). @default true */
@@ -91,19 +92,11 @@ export class Node extends Transform {
     );
 
     if (options.scale !== undefined) {
-      if (typeof options.scale === "number" || Array.isArray(options.scale)) {
-        this.scale(options.scale);
-      } else {
-        this.scale.set(options.scale.x(), options.scale.y(), options.scale.z());
-      }
+      this.scale.set(...toVec3(options.scale, [1, 1, 1]));
     }
 
     if (options.pivot !== undefined) {
-      if (typeof options.pivot === "number" || Array.isArray(options.pivot)) {
-        this.pivot(options.pivot);
-      } else {
-        this.pivot.set(options.pivot.x(), options.pivot.y(), options.pivot.z());
-      }
+      this.pivot.set(...toVec3(options.pivot, [0, 0, 0]));
     }
 
     this.reactiveOpacity = typeof options.opacity === "function" ? options.opacity : null;

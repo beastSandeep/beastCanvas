@@ -221,6 +221,41 @@ export function createRef<T>(): Reference<T> {
   }) as Reference<T>;
 }
 
+/**
+ * Callable array reference matching Motion Canvas `createRefArray<T>()`:
+ * pass `ref: items` directly in node options, then iterate/index `items` as a normal `T[]`.
+ */
+export type ReferenceArray<T> = T[] & {
+  (value: T): T;
+};
+
+/** Creates a `ReferenceArray<T>` that collects every node assigned via `ref: arr`. */
+export function createRefArray<T>(): ReferenceArray<T> {
+  const items: T[] = [];
+  const fn = (value: T): T => {
+    items.push(value);
+    return value;
+  };
+  return new Proxy(fn, {
+    get(_target, prop, receiver) {
+      if (prop in items || typeof prop === "symbol") {
+        const val = Reflect.get(items, prop, items);
+        return typeof val === "function" ? val.bind(items) : val;
+      }
+      return Reflect.get(_target, prop, receiver);
+    },
+    has(_target, prop) {
+      return prop in items || prop in _target;
+    },
+    ownKeys() {
+      return Reflect.ownKeys(items);
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      return Reflect.getOwnPropertyDescriptor(items, prop);
+    },
+  }) as unknown as ReferenceArray<T>;
+}
+
 /** Creates a callable numeric `Signal` accessor. */
 export function createNumberSignal<TOwner = void>(
   initial: number,
