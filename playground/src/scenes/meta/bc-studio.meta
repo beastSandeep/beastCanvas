@@ -17,9 +17,9 @@
   },
   "rendering": {
     "fps": 60,
-    "scale": 2,
+    "scale": 1,
     "codec": "av1",
-    "bitrateMbps": 25
+    "bitrateMbps": 20
   },
   "hud": {
     "visible": false,
@@ -30,18 +30,66 @@
     "axes": false
   },
   "webgl": {
-    "msaaSamples": 8,
+    "msaaSamples": 0,
+    "viewAA": "fxaa",
+    "renderAA": "ssaa-2x",
     "depthTest": true,
     "alphaBlend": true,
     "cullFace": false
   },
   "timeline": {
-    "zoom": 0.497,
+    "zoom": 1,
     "height": 136
   },
   "audio": {},
+  "effectsByScene": {
+    "motion-blur-showcase": {
+      "bloom": 0,
+      "grain": 0,
+      "glitch": 0,
+      "vignette": 0,
+      "blur": 0,
+      "chromatic": 0,
+      "saturation": 1,
+      "brightness": 1,
+      "contrast": 1,
+      "grayscale": 0,
+      "sepia": 0,
+      "invert": 0,
+      "hue": 0,
+      "pixelate": 0,
+      "scanlines": 0,
+      "posterize": 0,
+      "barrel": 0,
+      "duotone": 0,
+      "rgbShift": 0,
+      "dissolve": 0,
+      "halftone": 0,
+      "dither": 0,
+      "outline": 0,
+      "emboss": 0,
+      "mirror": 0,
+      "kaleidoscope": 0,
+      "tile": 1,
+      "infiniteZoom": 0,
+      "motionBlur": 0.85,
+      "motionBlurAngle": 0,
+      "motionBlurSamples": 20,
+      "motionBlurRadial": 0,
+      "motionBlurSmart": 1,
+      "motionBlurForAll": 1,
+      "motionBlurShutter": 18,
+      "motionBlurThreshold": 0.0008,
+      "motionBlurMax": 1
+    }
+  },
+  "effectsEnabled": {
+    "viewport": true,
+    "render": true,
+    "pause": true
+  },
   "scenes": {
-    "color-showcase": {
+    "motion-blur-showcase": {
       "timeEvents": {}
     }
   }

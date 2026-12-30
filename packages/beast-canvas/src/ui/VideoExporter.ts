@@ -125,19 +125,22 @@ export async function exportFramesSequence(options: FrameSequenceExportOptions):
     signal,
   } = options;
 
+  const startFrame = Math.max(0, Math.round(startTime * fps));
   const duration = Math.max(1 / fps, endTime - startTime);
   const totalFrames = Math.max(1, Math.round(duration * fps));
-  const padWidth = Math.max(4, String(totalFrames).length);
+  const endFrame = startFrame + totalFrames;
+  const padWidth = Math.max(5, String(endFrame).length);
 
   for (let i = 0; i < totalFrames; i++) {
     if (signal?.aborted) {
       throw new Error("Render aborted.");
     }
-    const t = startTime + i / fps;
+    const frameNumber = startFrame + i + 1;
+    const t = (startFrame + i) / fps;
     await renderFrame(t);
 
     const blob = await canvasToPNGBlob(canvas);
-    const filename = `${prefix}${String(i + 1).padStart(padWidth, "0")}.png`;
+    const filename = `${prefix}${String(frameNumber).padStart(padWidth, "0")}.png`;
     await saveBlobToDirectory(directoryHandle, filename, blob);
 
     onProgress?.(i + 1, totalFrames);

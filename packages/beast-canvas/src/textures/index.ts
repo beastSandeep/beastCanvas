@@ -27,3 +27,5 @@ export { WhiteNoiseTexture } from "./WhiteNoiseTexture";
 export type { WhiteNoiseTextureOptions } from "./WhiteNoiseTexture";
 export { PerlinNoiseTexture } from "./PerlinNoiseTexture";
 export type { PerlinNoiseTextureOptions } from "./PerlinNoiseTexture";
+export { preprocessShaderTextureFragment, ShaderTexture } from "./ShaderTexture";
+export type { ShaderTextureOptions } from "./ShaderTexture";

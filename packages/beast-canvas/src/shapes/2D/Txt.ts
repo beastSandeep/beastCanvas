@@ -187,7 +187,7 @@ function fillToCanvasStyle(
  * Features:
  * - Custom webfont loading via `Txt.loadFont(family, url)` or `fontUrl` option
  * - Multi-line text (`\n`), `lineHeight`, `textAlign`
- * - Optional text outline via `stroke` + `lineWidth`
+ * - Optional text outline via `stroke` + `strokeWidth`
  * - Reactive `text: () => ...` and `fill: () => ...` getters
  * - Motion Canvas-style `anchorX` / `anchorY`
  */
@@ -377,7 +377,7 @@ export class Txt extends Shape {
         fontFamily: this.fontFamily,
         fill: this.fill() as SolidColorInput,
         stroke: this.stroke(),
-        lineWidth: this.lineWidth,
+        strokeWidth: this.strokeWidth,
         padding: 4,
       });
     });
@@ -389,11 +389,11 @@ export class Txt extends Shape {
     const fillKey = fillCacheKey(rawFill);
     const strokeFallbackCSS =
       rawFill instanceof Gradient ? rgbaToCSS(rawFill.stops[0].color) : colorToCSS(rawFill);
-    const cssStroke = this.lineWidth > 0 ? colorToCSS(this.stroke()) : "";
+    const cssStroke = this.strokeWidth > 0 ? colorToCSS(this.stroke()) : "";
     const fillOp = Math.max(0, Math.min(1, this.fillOpacity));
     const strokeProg = Math.max(0, Math.min(1, this.strokeProgress));
     const writeProg = Math.max(0, Math.min(1, this.writeProgress));
-    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${fillKey}|${cssStroke}|${this.lineWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
+    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${fillKey}|${cssStroke}|${this.strokeWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -412,7 +412,7 @@ export class Txt extends Shape {
     }
 
     const lineStep = this.fontSize * this.lineHeight;
-    const strokePad = this.lineWidth > 0 ? this.lineWidth : 0;
+    const strokePad = this.strokeWidth > 0 ? this.strokeWidth : 0;
     const pad = this.padding + strokePad;
     this.logicalW = Math.max(4, Math.ceil(maxW + pad * 2));
     this.logicalH = Math.max(4, Math.ceil(lines.length * lineStep + pad * 2));
@@ -456,7 +456,7 @@ export class Txt extends Shape {
         const charSpan = 1 - lagSpan;
         const perimeter = this.fontSize * 6.5;
         const activeStrokeColor = cssStroke || strokeFallbackCSS;
-        const activeStrokeWidth = this.lineWidth > 0 ? this.lineWidth : Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+        const activeStrokeWidth = this.strokeWidth > 0 ? this.strokeWidth : Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
 
         c2d.save();
         c2d.textAlign = "left";
@@ -502,10 +502,10 @@ export class Txt extends Shape {
         return;
       }
 
-      if (this.lineWidth > 0 && strokeProg > 0.001) {
+      if (this.strokeWidth > 0 && strokeProg > 0.001) {
         c2d.save();
         c2d.globalAlpha = 1;
-        c2d.lineWidth = this.lineWidth * 2;
+        c2d.lineWidth = this.strokeWidth * 2;
         c2d.lineJoin = "round";
         c2d.lineCap = "round";
         c2d.strokeStyle = cssStroke;
@@ -584,8 +584,8 @@ export class Txt extends Shape {
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
     if (nextText !== undefined) this.text(nextText);
-    if (this.lineWidth <= 0) {
-      this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    if (this.strokeWidth <= 0) {
+      this.strokeWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
     }
     const prevOpacity = this.opacity();
     this.opacity(prevOpacity || 1);
@@ -603,8 +603,8 @@ export class Txt extends Shape {
 
   /** Fluent reverse Manim-style erase animation right on the `Txt` instance. */
   *unwrite(duration = 0.9, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
-    if (this.lineWidth <= 0) {
-      this.lineWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    if (this.strokeWidth <= 0) {
+      this.strokeWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
     }
     let elapsed = 0;
     while (elapsed < duration) {

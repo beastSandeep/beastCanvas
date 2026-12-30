@@ -129,7 +129,7 @@ export interface SplineOptions extends ShapeOptions {
   padding?: number;
   /** Optional gradient stroke/fill with optional fading ends. */
   gradient?: SplineGradientOptions;
-  /** Taper ribbon width down to zero at both ends (`lineWidth` controls peak center width). @default false */
+  /** Taper ribbon width down to zero at both ends (`strokeWidth` controls peak center width). @default false */
   taper?: boolean;
 }
 
@@ -413,7 +413,7 @@ export class Spline extends Shape {
       maxY = Math.max(maxY, amp);
     }
 
-    const pad = this.padding + this.lineWidth + this.blur * 2.5;
+    const pad = this.padding + this.strokeWidth + this.blur * 2.5;
     const w = Math.max(8, Math.ceil(maxX - minX + pad * 2));
     const h = Math.max(8, Math.ceil(maxY - minY + pad * 2));
     const cx = (minX + maxX) * 0.5;
@@ -472,13 +472,13 @@ export class Spline extends Shape {
     const paint = buildPaint();
 
     // World +Y is up, Canvas2D +Y is down
-    if (this.taper && !this.closed && sampled.length >= 3 && this.lineWidth > 0) {
+    if (this.taper && !this.closed && sampled.length >= 3 && this.strokeWidth > 0) {
       // Build variable-width tapered ribbon polygon (0 -> peak -> 0)
       const leftPts: Vec2[] = [];
       const rightPts: Vec2[] = [];
       for (let i = 0; i < sampled.length; i++) {
         const t = i / (sampled.length - 1);
-        const widthHere = Math.sin(t * Math.PI) * this.lineWidth * 0.5;
+        const widthHere = Math.sin(t * Math.PI) * this.strokeWidth * 0.5;
         const prev = sampled[Math.max(0, i - 1)];
         const next = sampled[Math.min(sampled.length - 1, i + 1)];
         const dx = next[0] - prev[0];
@@ -520,11 +520,11 @@ export class Spline extends Shape {
           c2d.fill();
         }
       }
-      if (this.stroke() && this.lineWidth > 0) {
+      if (this.stroke() && this.strokeWidth > 0) {
         const rgba = Color.toRGBA(this.stroke() as SolidColorInput);
         if (rgba[3] > 0.001) {
           c2d.strokeStyle = paint ?? toCss(rgba);
-          c2d.lineWidth = this.lineWidth;
+          c2d.lineWidth = this.strokeWidth;
           c2d.stroke();
         }
       }

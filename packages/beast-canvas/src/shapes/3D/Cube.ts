@@ -246,7 +246,7 @@ export class Cube extends Shape {
     super({
       ...options,
       stroke: options.stroke ?? "#ffffff",
-      lineWidth: options.lineWidth ?? 1.5,
+      strokeWidth: options.strokeWidth ?? 1.5,
     });
     this.width = options.width ?? options.size ?? 120;
     this.height = options.height ?? options.size ?? 120;
@@ -277,7 +277,7 @@ export class Cube extends Shape {
       uNormalMatrix: this.normalMatrix,
       uDimensions: [this.width, this.height, this.depth],
       uStroke: Color.toRGBA(this.stroke()),
-      uEdgeWidth: this.lineWidth,
+      uEdgeWidth: this.strokeWidth,
       uOpacity: worldOpacity,
       uShininess: this.shininess,
       ...Color.toFillUniforms(this.fill()),

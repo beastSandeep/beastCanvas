@@ -20,7 +20,7 @@ export class CommitDot extends Circle {
       radius: () => this.radius() * (1 + this.pulseSignal() * 1.6),
       fill: "rgba(0,0,0,0)",
       stroke: options.ringColor ?? (() => this.fill() as string),
-      lineWidth: 3,
+      strokeWidth: 3,
       opacity: 1,
     });
 

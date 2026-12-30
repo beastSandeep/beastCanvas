@@ -12,6 +12,15 @@ export { Spline } from "./Spline";
 export type { SplineGradientOptions, SplineOptions, SplineWaveOptions } from "./Spline";
 export { Polygon } from "./Polygon";
 export type { PolygonOptions } from "./Polygon";
+export { compilePathAnchors, Path } from "./Path";
+export type {
+  PathAnchor,
+  PathCompileOptions,
+  PathHandleMode,
+  PathOptions,
+  PathPointInput,
+  PathPointSample,
+} from "./Path";
 export { LensFlare } from "./LensFlare";
 export type { LensFlareOptions } from "./LensFlare";
 export { Txt } from "./Txt";

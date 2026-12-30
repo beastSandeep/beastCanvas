@@ -371,12 +371,12 @@ export class Img extends Shape {
     worldOpacity = this.opacity(),
   ): void {
     const hasTex = this.ensureTexture(ctx);
-    if (!hasTex && this.lineWidth <= 0) return;
+    if (!hasTex && this.strokeWidth <= 0) return;
     const w = this.width;
     const h = this.height;
     const { program, vao } = getImgGPU(ctx);
     const gl = ctx.gl;
-    const pad = Math.max(this.lineWidth, 0) + 4;
+    const pad = Math.max(this.strokeWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
@@ -388,7 +388,7 @@ export class Img extends Shape {
       uSize: [w, h],
       uUVScale: computeUVScale(w, h, this._naturalW, this._naturalH, this.fit),
       uRadius: this.radius,
-      uLineWidth: this.lineWidth,
+      uLineWidth: this.strokeWidth,
       uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uTex: 0,

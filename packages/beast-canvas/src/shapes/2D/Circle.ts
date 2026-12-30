@@ -181,7 +181,7 @@ export class Circle extends Shape {
     const r = this.radius();
     if (r <= 0) return;
     const { program, vao } = getCircleGPU(ctx);
-    const quadSize = r * 2 + Math.max(this.lineWidth, 0) + 4;
+    const quadSize = r * 2 + Math.max(this.strokeWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
     const hasSurfaceTex = this.bindSurfaceTexture(ctx, 1);
@@ -190,7 +190,7 @@ export class Circle extends Shape {
       uMVP: this.mvp,
       uQuadSize: quadSize,
       uRadius: r,
-      uLineWidth: this.lineWidth,
+      uLineWidth: this.strokeWidth,
       uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uSurfaceTex: 1,

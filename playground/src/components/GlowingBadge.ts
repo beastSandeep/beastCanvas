@@ -29,7 +29,7 @@ export class GlowingBadge extends Group {
       radius: height * 0.5,
       fill: "#141824",
       stroke: color,
-      lineWidth: 2.5,
+      strokeWidth: 2.5,
     });
     this.bg.fx.bloom(0.35);
 

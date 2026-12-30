@@ -77,7 +77,7 @@ export function getShapeNumericProps(shape: Shape): { key: string; label: string
     { key: "height", label: "Height", step: 1 },
     { key: "depth", label: "Depth", step: 1 },
     { key: "radius", label: "Radius", step: 1 },
-    { key: "lineWidth", label: "Line W", step: 0.5 },
+    { key: "strokeWidth", label: "Line W", step: 0.5 },
   ];
   return candidates.filter((c) => typeof rec[c.key] === "number");
 }

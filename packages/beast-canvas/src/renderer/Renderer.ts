@@ -55,6 +55,14 @@ export class Renderer {
 
   /** WebGL2 fullscreen post-processing effects (bloom, grain, glitch, vignette, blur, chromatic). */
   readonly effects = new PostProcess();
+  /** Master gate for rendering post-FX & smart motion blur (toggled by Studio Viewport FX / Render FX). */
+  effectsEnabled = true;
+  /** Allows smart velocity motion blur to show on paused/scrubbed frames (default `true`). */
+  pausedMotionBlur = true;
+  /** Enables single-pass FXAA edge smoothing on the resolved output. */
+  fxaa = false;
+  /** Supersampling scale (`1` = native, `2` = SSAA 2× offscreen render downsampled linearly). */
+  supersample = 1;
 
   /** Hardware maximum MSAA samples reported by WebGL2 (`gl.MAX_SAMPLES`). */
   readonly maxSamples: number;
@@ -89,6 +97,7 @@ export class Renderer {
   private maskFbo: Framebuffer | null = null;
   private bgCopyFbo: Framebuffer | null = null;
   private domMaskTextures = new WeakMap<object, Texture2D>();
+  private prevScreenPos = new WeakMap<Shape, { u: number; v: number; t: number; vx: number; vy: number }>();
 
   constructor(
     private ctx: GLContext,
@@ -144,6 +153,33 @@ export class Renderer {
   }
 
   /**
+   * Records screen-space positions for all visible shapes at `timeSeconds` without drawing.
+   * Used by Studio's paused `seek()` for a 1-frame velocity lookback so scrubbed frames show motion blur.
+   */
+  primeVelocities(scene: Scene, camera: Camera, timeSeconds: number): void {
+    const viewProj = camera.getViewProjection(this.ctx.width, this.ctx.height);
+    const vpe = viewProj.elements;
+    const visit = (shape: Shape, parentMatrix: Matrix4 | null): void => {
+      shape.syncReactiveProps();
+      if (!shape.visible) return;
+      const local = shape.getMatrix();
+      const worldMatrix = parentMatrix ? new Matrix4(parentMatrix).multiply(local) : new Matrix4(local);
+      const we = worldMatrix.elements;
+      const wx = we[12];
+      const wy = we[13];
+      const wz = we[14];
+      const cw = vpe[3] * wx + vpe[7] * wy + vpe[11] * wz + vpe[15];
+      if (Math.abs(cw) >= 1e-5) {
+        const u = ((vpe[0] * wx + vpe[4] * wy + vpe[8] * wz + vpe[12]) / cw) * 0.5 + 0.5;
+        const v = ((vpe[1] * wx + vpe[5] * wy + vpe[9] * wz + vpe[13]) / cw) * 0.5 + 0.5;
+        this.prevScreenPos.set(shape, { u, v, t: timeSeconds, vx: 0, vy: 0 });
+      }
+      for (const child of shape.children) visit(child, worldMatrix);
+    };
+    for (const root of scene.shapes) visit(root, null);
+  }
+
+  /**
    * Renders a `Scene` from the perspective of `camera`.
    * - `highQuality = true` (default): full smooth Gaussian bloom/blur (used when paused / exporting).
    * - `highQuality = false`: skips heavy multi-tap bloom/blur for silky 60fps playback.
@@ -158,14 +194,18 @@ export class Renderer {
       this.debug.warn("Skipping frame: WebGL2 context is lost");
       return;
     }
+    this.ctx.time = timeSeconds;
 
     const gl = this.ctx.gl;
     this.debug.beginFrame();
 
-    const pw = this.ctx.pixelWidth;
-    const ph = this.ctx.pixelHeight;
-    const useEffects = this.effects.hasActiveEffects();
-    const needsResolveFbo = useEffects || this._msaaSamples > 0;
+    const outW = this.ctx.pixelWidth;
+    const outH = this.ctx.pixelHeight;
+    const ss = this.supersample > 1 ? 2 : 1;
+    const pw = ss > 1 ? Math.min(4096, outW * ss) : outW;
+    const ph = ss > 1 ? Math.min(4096, outH * ss) : outH;
+    const useEffects = (this.effectsEnabled && this.effects.hasActiveEffects()) || this.fxaa;
+    const needsResolveFbo = useEffects || this._msaaSamples > 0 || ss > 1;
 
     // Bind offscreen MSAA FBO when `msaaSamples > 0`, or single-sample texture FBO for post-process
     let useMsaaFbo = false;
@@ -445,10 +485,58 @@ export class Renderer {
       }
     };
 
+    const smartMbAmt =
+      this.effectsEnabled && this.effects.motionBlurSmart() > 0.5 && this.effects.motionBlurForAll() > 0.5
+        ? this.effects.motionBlur()
+        : 0;
+    const smartMbSamples = this.effects.motionBlurSamples();
+    const smartMbShutter = this.effects.motionBlurShutter();
+    const smartMbThreshold = this.effects.motionBlurThreshold();
+    const smartMbMax = this.effects.motionBlurMax();
+    const vpe = viewProj.elements;
+    const computeShapeVelocity = (
+      item: RenderItem,
+      amt = smartMbAmt,
+      shutter = smartMbShutter,
+      threshold = smartMbThreshold,
+      maxCap = smartMbMax,
+    ): { strength: number; angleDeg: number } | null => {
+      if (amt <= 0.001) return null;
+      const we = item.worldMatrix.elements;
+      const wx = we[12];
+      const wy = we[13];
+      const wz = we[14];
+      const cw = vpe[3] * wx + vpe[7] * wy + vpe[11] * wz + vpe[15];
+      if (Math.abs(cw) < 1e-5) return null;
+      const u = ((vpe[0] * wx + vpe[4] * wy + vpe[8] * wz + vpe[12]) / cw) * 0.5 + 0.5;
+      const v = ((vpe[1] * wx + vpe[5] * wy + vpe[9] * wz + vpe[13]) / cw) * 0.5 + 0.5;
+      const prev = this.prevScreenPos.get(item.shape);
+      let vx = 0;
+      let vy = 0;
+      if (prev) {
+        const dt = timeSeconds - prev.t;
+        if (dt > 1e-5 && dt <= 0.25) {
+          const norm = 1 / (dt * 60);
+          vx = (u - prev.u) * norm;
+          vy = (v - prev.v) * norm;
+        } else if (Math.abs(dt) <= 1e-5 && this.pausedMotionBlur) {
+          vx = prev.vx;
+          vy = prev.vy;
+        }
+      }
+      this.prevScreenPos.set(item.shape, { u, v, t: timeSeconds, vx, vy });
+      const speed = Math.hypot(vx, vy);
+      if (speed < threshold) return null;
+      const strength = Math.min(maxCap, speed * amt * shutter);
+      if (strength < 0.01) return null;
+      const angleDeg = (Math.atan2(vy, vx) * 180) / Math.PI;
+      return { strength, angleDeg };
+    };
+
     const drawItem = (item: RenderItem): void => {
       this.debug.runSafe(item.shape.name, () => {
         const hasMask = item.shape.mask !== null;
-        const hasFx = item.shape.fx.hasActiveEffects();
+        const hasFx = this.effectsEnabled && item.shape.fx.hasActiveEffects();
         const hasShader = item.shape.shaders !== null;
 
         if (hasShader && !hasMask) {
@@ -606,11 +694,70 @@ export class Renderer {
             if (activeMainFbo) activeMainFbo.bind();
             else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             applyBlendMode(item.shape.blendMode);
-            item.shape.fx.apply(this.ctx, this.shapeFbo.texture!, pw, ph, timeSeconds, highQuality, true, false);
+            const sfx = item.shape.fx;
+            if (sfx.motionBlur() > 0.001 && sfx.motionBlurSmart() > 0.5) {
+              const shapeVel = computeShapeVelocity(
+                item,
+                sfx.motionBlur(),
+                sfx.motionBlurShutter(),
+                sfx.motionBlurThreshold(),
+                sfx.motionBlurMax(),
+              );
+              if (shapeVel) {
+                PostProcess.applyVelocityBlur(
+                  this.ctx,
+                  this.shapeFbo.texture!,
+                  pw,
+                  ph,
+                  shapeVel.strength,
+                  shapeVel.angleDeg,
+                  sfx.motionBlurSamples(),
+                );
+              } else {
+                sfx.apply(this.ctx, this.shapeFbo.texture!, pw, ph, timeSeconds, highQuality, true, false);
+              }
+            } else {
+              sfx.apply(this.ctx, this.shapeFbo.texture!, pw, ph, timeSeconds, highQuality, true, false);
+            }
             applyBlendMode("normal");
             applyPipelineState();
             gl.depthMask(!item.opaque ? false : true);
             this.debug.checkGLError(gl, `${item.shape.name} fx`);
+            return;
+          }
+        }
+
+        const mbVel = !hasFx && !hasMask ? computeShapeVelocity(item) : null;
+        if (mbVel) {
+          if (!this.shapeFbo) {
+            this.shapeFbo = new Framebuffer(this.ctx, { width: pw, height: ph, samples: 0, depth: true });
+          }
+          if (this.shapeFbo.resize(pw, ph, 0)) {
+            this.shapeFbo.bind();
+            gl.viewport(0, 0, pw, ph);
+            gl.depthMask(true);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            applyPipelineState();
+            item.shape.draw(this.ctx, item.worldMatrix, viewProj, item.worldOpacity);
+            this.debug.recordDrawCall();
+
+            if (activeMainFbo) activeMainFbo.bind();
+            else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            applyBlendMode(item.shape.blendMode);
+            PostProcess.applyVelocityBlur(
+              this.ctx,
+              this.shapeFbo.texture!,
+              pw,
+              ph,
+              mbVel.strength,
+              mbVel.angleDeg,
+              smartMbSamples,
+            );
+            applyBlendMode("normal");
+            applyPipelineState();
+            gl.depthMask(!item.opaque ? false : true);
+            this.debug.checkGLError(gl, `${item.shape.name} smartMotionBlur`);
             return;
           }
         }
@@ -657,15 +804,18 @@ export class Renderer {
     // when the default WebGL2 canvas has `antialias: true`) and present to screen.
     if (useMsaaFbo && this.fbo) {
       if (useResolveFbo && this.resolveFbo && this.resolveFbo.texture) {
+        // MSAA source blit MUST use gl.NEAREST per WebGL2 spec
         this.fbo.blitTo(this.resolveFbo, gl.NEAREST);
-        this.effects.apply(this.ctx, this.resolveFbo.texture, pw, ph, timeSeconds, highQuality);
+        this.effects.apply(this.ctx, this.resolveFbo.texture, outW, outH, timeSeconds, highQuality, false, true, this.fxaa);
         this.debug.checkGLError(gl, "Renderer MSAA resolve");
       } else {
-        this.fbo.blitToScreen(pw, ph, gl.NEAREST);
+        this.fbo.blitToScreen(outW, outH, gl.NEAREST);
         this.debug.checkGLError(gl, "Renderer FBO blit");
       }
     } else if (useResolveFbo && this.resolveFbo && this.resolveFbo.texture) {
-      this.effects.apply(this.ctx, this.resolveFbo.texture, pw, ph, timeSeconds, highQuality);
+      // Draw via fullscreen quad (linear filtered) instead of glBlitFramebuffer so it works
+      // even when the default WebGL2 canvas has `antialias: true` (SSAA 2× / FXAA / effects).
+      this.effects.apply(this.ctx, this.resolveFbo.texture, outW, outH, timeSeconds, highQuality, false, true, this.fxaa);
       this.debug.checkGLError(gl, "Renderer Effects");
     }
 

@@ -50,6 +50,57 @@ describe("PostProcess effects", () => {
       assert.equal(pp.hasActiveEffects(), false, `${key} should reset to neutral`);
     }
   });
+
+  it("tracks motionBlur, angle, samples, radial mix, and setMotionBlur()", () => {
+    const pp = new PostProcess();
+    assert.equal(pp.motionBlur(), 0);
+    assert.equal(pp.motionBlurAngle(), 0);
+    assert.equal(pp.motionBlurSamples(), 12);
+    assert.equal(pp.motionBlurRadial(), 0);
+    assert.equal(pp.motionBlurSmart(), 1);
+    assert.equal(pp.motionBlurForAll(), 0);
+    assert.equal(pp.motionBlurShutter(), 18);
+    assert.equal(pp.motionBlurThreshold(), 0.0008);
+    assert.equal(pp.motionBlurMax(), 1);
+    assert.equal(pp.hasActiveEffects(), false);
+
+    pp.setMotionBlur(0.6, { angle: 45, samples: 16, radial: 0.35, smart: false, forAll: true, shutter: 30, threshold: 0.005, max: 0.8 });
+    assert.equal(pp.motionBlur(), 0.6);
+    assert.equal(pp.motionBlurAngle(), 45);
+    assert.equal(pp.motionBlurSamples(), 16);
+    assert.equal(pp.motionBlurRadial(), 0.35);
+    assert.equal(pp.motionBlurSmart(), 0);
+    assert.equal(pp.motionBlurForAll(), 1);
+    assert.equal(pp.motionBlurShutter(), 30);
+    assert.equal(pp.motionBlurThreshold(), 0.005);
+    assert.equal(pp.motionBlurMax(), 0.8);
+    assert.equal(pp.hasActiveEffects(), true);
+
+    const snap = pp.getSnapshot();
+    const restored = new PostProcess();
+    restored.applySnapshot(snap);
+    assert.equal(restored.motionBlur(), 0.6);
+    assert.equal(restored.motionBlurAngle(), 45);
+    assert.equal(restored.motionBlurSamples(), 16);
+    assert.equal(restored.motionBlurRadial(), 0.35);
+    assert.equal(restored.motionBlurSmart(), 0);
+    assert.equal(restored.motionBlurForAll(), 1);
+    assert.equal(restored.motionBlurShutter(), 30);
+    assert.equal(restored.motionBlurThreshold(), 0.005);
+    assert.equal(restored.motionBlurMax(), 0.8);
+
+    pp.reset();
+    assert.equal(pp.motionBlur(), 0);
+    assert.equal(pp.motionBlurAngle(), 0);
+    assert.equal(pp.motionBlurSamples(), 12);
+    assert.equal(pp.motionBlurRadial(), 0);
+    assert.equal(pp.motionBlurSmart(), 1);
+    assert.equal(pp.motionBlurForAll(), 0);
+    assert.equal(pp.motionBlurShutter(), 18);
+    assert.equal(pp.motionBlurThreshold(), 0.0008);
+    assert.equal(pp.motionBlurMax(), 1);
+    assert.equal(pp.hasActiveEffects(), false);
+  });
 });
 
 describe("Scene transitions", () => {

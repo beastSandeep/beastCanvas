@@ -100,6 +100,12 @@ uniform float uMirror;
 uniform float uKaleidoscope;
 uniform float uTile;
 uniform float uInfiniteZoom;
+uniform float uMotionBlur;
+uniform float uMotionBlurAngle;
+uniform float uMotionBlurSamples;
+uniform float uMotionBlurRadial;
+uniform float uFxaa;
+uniform vec2 uTexelSize;
 uniform float uHasBloom;
 uniform float uPreserveAlpha;
 
@@ -198,6 +204,35 @@ void main() {
     color += glow.rgb * (uBloom * 1.85);
     if (uPreserveAlpha > 0.5) {
       alpha = clamp(alpha + glow.a * uBloom * 0.7, 0.0, 1.0);
+    }
+  }
+
+  // 3b. Directional + Radial Motion Blur (scene or per-shape)
+  if (uMotionBlur > 0.001) {
+    float rad = radians(uMotionBlurAngle);
+    vec2 dirVec = vec2(cos(rad), sin(rad)) * (uMotionBlur * 0.045);
+    vec2 radialVec = (uv - 0.5) * (uMotionBlur * 0.14);
+    vec2 stepVec = mix(dirVec, radialVec, clamp(uMotionBlurRadial, 0.0, 1.0));
+    int count = clamp(int(floor(uMotionBlurSamples + 0.5)), 4, 32);
+    float invCount = 1.0 / float(count);
+    vec3 mbColor = vec3(0.0);
+    float mbAlpha = 0.0;
+    for (int i = 0; i < 32; i++) {
+      if (i >= count) break;
+      float t = (float(i) / max(1.0, float(count - 1))) - 0.5;
+      vec4 s = texture(uTex, clamp(uv + stepVec * t, 0.0, 1.0));
+      mbColor += s.rgb;
+      mbAlpha += s.a;
+    }
+    mbColor *= invCount;
+    mbAlpha *= invCount;
+    float mbMix = clamp(uMotionBlur * 1.25, 0.0, 1.0);
+    color = mix(color, mbColor, mbMix);
+    if (uPreserveAlpha > 0.5) {
+      alpha = mix(alpha, mbAlpha, mbMix);
+      if (alpha > 0.001) {
+        base.a = alpha;
+      }
     }
   }
 
@@ -302,6 +337,35 @@ void main() {
     float d = length(vUv - 0.5) * 1.41421356;
     float vig = 1.0 - smoothstep(0.45, 1.15, d) * uVignette;
     color *= vig;
+  }
+
+  // 7. Fast Approximate Anti-Aliasing (FXAA) edge smoothing
+  if (uFxaa > 0.5 && uPreserveAlpha < 0.5) {
+    vec2 px = uTexelSize;
+    vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    float lC = dot(color, lumaW);
+    float lNW = dot(texture(uTex, clamp(vUv + vec2(-1.0, -1.0) * px, 0.0, 1.0)).rgb, lumaW);
+    float lNE = dot(texture(uTex, clamp(vUv + vec2(1.0, -1.0) * px, 0.0, 1.0)).rgb, lumaW);
+    float lSW = dot(texture(uTex, clamp(vUv + vec2(-1.0, 1.0) * px, 0.0, 1.0)).rgb, lumaW);
+    float lSE = dot(texture(uTex, clamp(vUv + vec2(1.0, 1.0) * px, 0.0, 1.0)).rgb, lumaW);
+    float lMin = min(lC, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lC, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin > max(0.0312, lMax * 0.125)) {
+      vec2 fdir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+      float rcpDirMin = 1.0 / (min(abs(fdir.x), abs(fdir.y)) + dirReduce);
+      fdir = clamp(fdir * rcpDirMin, vec2(-8.0), vec2(8.0)) * px;
+      vec3 rgbA = 0.5 * (
+        texture(uTex, clamp(vUv + fdir * (1.0 / 3.0 - 0.5), 0.0, 1.0)).rgb +
+        texture(uTex, clamp(vUv + fdir * (2.0 / 3.0 - 0.5), 0.0, 1.0)).rgb
+      );
+      vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(uTex, clamp(vUv + fdir * -0.5, 0.0, 1.0)).rgb +
+        texture(uTex, clamp(vUv + fdir * 0.5, 0.0, 1.0)).rgb
+      );
+      float lB = dot(rgbB, lumaW);
+      color = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+    }
   }
 
   if (uPreserveAlpha > 0.5) {
@@ -436,6 +500,15 @@ export class PostProcess {
   readonly kaleidoscopeSignal = new Signal(0);
   readonly tileSignal = new Signal(1);
   readonly infiniteZoomSignal = new Signal(0);
+  readonly motionBlurSignal = new Signal(0);
+  readonly motionBlurAngleSignal = new Signal(0);
+  readonly motionBlurSamplesSignal = new Signal(12);
+  readonly motionBlurRadialSignal = new Signal(0);
+  readonly motionBlurSmartSignal = new Signal(1);
+  readonly motionBlurForAllSignal = new Signal(0);
+  readonly motionBlurShutterSignal = new Signal(18);
+  readonly motionBlurThresholdSignal = new Signal(0.0008);
+  readonly motionBlurMaxSignal = new Signal(1);
 
   readonly bloom: NumberSignal<this>;
   readonly grain: NumberSignal<this>;
@@ -465,6 +538,15 @@ export class PostProcess {
   readonly kaleidoscope: NumberSignal<this>;
   readonly tile: NumberSignal<this>;
   readonly infiniteZoom: NumberSignal<this>;
+  readonly motionBlur: NumberSignal<this>;
+  readonly motionBlurAngle: NumberSignal<this>;
+  readonly motionBlurSamples: NumberSignal<this>;
+  readonly motionBlurRadial: NumberSignal<this>;
+  readonly motionBlurSmart: NumberSignal<this>;
+  readonly motionBlurForAll: NumberSignal<this>;
+  readonly motionBlurShutter: NumberSignal<this>;
+  readonly motionBlurThreshold: NumberSignal<this>;
+  readonly motionBlurMax: NumberSignal<this>;
 
   constructor() {
     this.bloom = this.bloomSignal.accessor(this);
@@ -495,6 +577,148 @@ export class PostProcess {
     this.kaleidoscope = this.kaleidoscopeSignal.accessor(this);
     this.tile = this.tileSignal.accessor(this);
     this.infiniteZoom = this.infiniteZoomSignal.accessor(this);
+    this.motionBlur = this.motionBlurSignal.accessor(this);
+    this.motionBlurAngle = this.motionBlurAngleSignal.accessor(this);
+    this.motionBlurSamples = this.motionBlurSamplesSignal.accessor(this);
+    this.motionBlurRadial = this.motionBlurRadialSignal.accessor(this);
+    this.motionBlurSmart = this.motionBlurSmartSignal.accessor(this);
+    this.motionBlurForAll = this.motionBlurForAllSignal.accessor(this);
+    this.motionBlurShutter = this.motionBlurShutterSignal.accessor(this);
+    this.motionBlurThreshold = this.motionBlurThresholdSignal.accessor(this);
+    this.motionBlurMax = this.motionBlurMaxSignal.accessor(this);
+  }
+
+  /** Convenience setter for directional/radial motion blur post-FX. */
+  setMotionBlur(
+    amount: number,
+    options?: {
+      angle?: number;
+      samples?: number;
+      radial?: number;
+      smart?: boolean;
+      forAll?: boolean;
+      shutter?: number;
+      threshold?: number;
+      max?: number;
+    },
+  ): this {
+    this.motionBlurSignal.set(Math.max(0, Math.min(1, amount)));
+    if (options?.angle !== undefined) this.motionBlurAngleSignal.set(options.angle);
+    if (options?.samples !== undefined) {
+      this.motionBlurSamplesSignal.set(Math.max(4, Math.min(32, Math.round(options.samples))));
+    }
+    if (options?.radial !== undefined) {
+      this.motionBlurRadialSignal.set(Math.max(0, Math.min(1, options.radial)));
+    }
+    if (options?.smart !== undefined) {
+      this.motionBlurSmartSignal.set(options.smart ? 1 : 0);
+    }
+    if (options?.forAll !== undefined) {
+      this.motionBlurForAllSignal.set(options.forAll ? 1 : 0);
+    }
+    if (options?.shutter !== undefined) {
+      this.motionBlurShutterSignal.set(Math.max(0, options.shutter));
+    }
+    if (options?.threshold !== undefined) {
+      this.motionBlurThresholdSignal.set(Math.max(0, options.threshold));
+    }
+    if (options?.max !== undefined) {
+      this.motionBlurMaxSignal.set(Math.max(0, Math.min(1, options.max)));
+    }
+    return this;
+  }
+
+  /** Serializes all post-processing signals into a plain object for `.meta` persistence. */
+  getSnapshot(): Record<string, number> {
+    return {
+      bloom: this.bloomSignal.get(),
+      grain: this.grainSignal.get(),
+      glitch: this.glitchSignal.get(),
+      vignette: this.vignetteSignal.get(),
+      blur: this.blurSignal.get(),
+      chromatic: this.chromaticSignal.get(),
+      saturation: this.saturationSignal.get(),
+      brightness: this.brightnessSignal.get(),
+      contrast: this.contrastSignal.get(),
+      grayscale: this.grayscaleSignal.get(),
+      sepia: this.sepiaSignal.get(),
+      invert: this.invertSignal.get(),
+      hue: this.hueSignal.get(),
+      pixelate: this.pixelateSignal.get(),
+      scanlines: this.scanlinesSignal.get(),
+      posterize: this.posterizeSignal.get(),
+      barrel: this.barrelSignal.get(),
+      duotone: this.duotoneSignal.get(),
+      rgbShift: this.rgbShiftSignal.get(),
+      dissolve: this.dissolveSignal.get(),
+      halftone: this.halftoneSignal.get(),
+      dither: this.ditherSignal.get(),
+      outline: this.outlineSignal.get(),
+      emboss: this.embossSignal.get(),
+      mirror: this.mirrorSignal.get(),
+      kaleidoscope: this.kaleidoscopeSignal.get(),
+      tile: this.tileSignal.get(),
+      infiniteZoom: this.infiniteZoomSignal.get(),
+      motionBlur: this.motionBlurSignal.get(),
+      motionBlurAngle: this.motionBlurAngleSignal.get(),
+      motionBlurSamples: this.motionBlurSamplesSignal.get(),
+      motionBlurRadial: this.motionBlurRadialSignal.get(),
+      motionBlurSmart: this.motionBlurSmartSignal.get(),
+      motionBlurForAll: this.motionBlurForAllSignal.get(),
+      motionBlurShutter: this.motionBlurShutterSignal.get(),
+      motionBlurThreshold: this.motionBlurThresholdSignal.get(),
+      motionBlurMax: this.motionBlurMaxSignal.get(),
+    };
+  }
+
+  /** Applies a plain `.meta` snapshot object onto matching post-processing signals. */
+  applySnapshot(values?: Record<string, number> | null): void {
+    if (!values || typeof values !== "object") return;
+    const map: Record<string, Signal<number>> = {
+      bloom: this.bloomSignal,
+      grain: this.grainSignal,
+      glitch: this.glitchSignal,
+      vignette: this.vignetteSignal,
+      blur: this.blurSignal,
+      chromatic: this.chromaticSignal,
+      saturation: this.saturationSignal,
+      brightness: this.brightnessSignal,
+      contrast: this.contrastSignal,
+      grayscale: this.grayscaleSignal,
+      sepia: this.sepiaSignal,
+      invert: this.invertSignal,
+      hue: this.hueSignal,
+      pixelate: this.pixelateSignal,
+      scanlines: this.scanlinesSignal,
+      posterize: this.posterizeSignal,
+      barrel: this.barrelSignal,
+      duotone: this.duotoneSignal,
+      rgbShift: this.rgbShiftSignal,
+      dissolve: this.dissolveSignal,
+      halftone: this.halftoneSignal,
+      dither: this.ditherSignal,
+      outline: this.outlineSignal,
+      emboss: this.embossSignal,
+      mirror: this.mirrorSignal,
+      kaleidoscope: this.kaleidoscopeSignal,
+      tile: this.tileSignal,
+      infiniteZoom: this.infiniteZoomSignal,
+      motionBlur: this.motionBlurSignal,
+      motionBlurAngle: this.motionBlurAngleSignal,
+      motionBlurSamples: this.motionBlurSamplesSignal,
+      motionBlurRadial: this.motionBlurRadialSignal,
+      motionBlurSmart: this.motionBlurSmartSignal,
+      motionBlurForAll: this.motionBlurForAllSignal,
+      motionBlurShutter: this.motionBlurShutterSignal,
+      motionBlurThreshold: this.motionBlurThresholdSignal,
+      motionBlurMax: this.motionBlurMaxSignal,
+    };
+    for (const [k, sig] of Object.entries(map)) {
+      const v = values[k];
+      if (typeof v === "number" && Number.isFinite(v)) {
+        sig.set(v);
+      }
+    }
   }
 
   /** Resets all effects and filters to neutral defaults. */
@@ -527,6 +751,15 @@ export class PostProcess {
     this.kaleidoscopeSignal.set(0);
     this.tileSignal.set(1);
     this.infiniteZoomSignal.set(0);
+    this.motionBlurSignal.set(0);
+    this.motionBlurAngleSignal.set(0);
+    this.motionBlurSamplesSignal.set(12);
+    this.motionBlurRadialSignal.set(0);
+    this.motionBlurSmartSignal.set(1);
+    this.motionBlurForAllSignal.set(0);
+    this.motionBlurShutterSignal.set(18);
+    this.motionBlurThresholdSignal.set(0.0008);
+    this.motionBlurMaxSignal.set(1);
   }
 
   /** Returns `true` when at least one effect or filter differs from its neutral default. */
@@ -558,6 +791,7 @@ export class PostProcess {
       this.embossSignal.get() > 0.001 ||
       this.mirrorSignal.get() > 0.001 ||
       this.kaleidoscopeSignal.get() > 1.5 ||
+      this.motionBlurSignal.get() > 0.001 ||
       this.tileSignal.get() > 1.01 ||
       this.infiniteZoomSignal.get() > 0.001
     );
@@ -606,6 +840,27 @@ export class PostProcess {
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
+  private static velocityFx = new PostProcess();
+
+  /** Applies per-object velocity-aligned motion blur onto the currently bound draw target. */
+  static applyVelocityBlur(
+    ctx: GLContext,
+    sourceTex: WebGLTexture,
+    width: number,
+    height: number,
+    strength: number,
+    angleDeg: number,
+    samples = 12,
+  ): void {
+    const fx = PostProcess.velocityFx;
+    fx.motionBlurSignal.set(Math.max(0, Math.min(1, strength)));
+    fx.motionBlurAngleSignal.set(angleDeg);
+    fx.motionBlurSamplesSignal.set(Math.max(4, Math.min(32, Math.round(samples))));
+    fx.motionBlurRadialSignal.set(0);
+    fx.motionBlurSmartSignal.set(0);
+    fx.apply(ctx, sourceTex, width, height, 0, true, true, false);
+  }
+
   /** Runs the multi-pass separable post-processing & filter pipeline from `sourceTex`. */
   apply(
     ctx: GLContext,
@@ -616,6 +871,7 @@ export class PostProcess {
     highQuality = true,
     preserveAlpha = false,
     bindScreen = true,
+    fxaa = false,
   ): void {
     const gl = ctx.gl;
     const callerFbo = bindScreen
@@ -755,6 +1011,12 @@ export class PostProcess {
       uKaleidoscope: this.kaleidoscopeSignal.get(),
       uTile: this.tileSignal.get(),
       uInfiniteZoom: this.infiniteZoomSignal.get(),
+      uMotionBlur: this.motionBlurSmartSignal.get() > 0.5 ? 0 : this.motionBlurSignal.get(),
+      uMotionBlurAngle: this.motionBlurAngleSignal.get(),
+      uMotionBlurSamples: this.motionBlurSamplesSignal.get(),
+      uMotionBlurRadial: this.motionBlurRadialSignal.get(),
+      uFxaa: fxaa ? 1 : 0,
+      uTexelSize: [1 / Math.max(1, width), 1 / Math.max(1, height)],
       uHasBloom: hasBloom ? 1 : 0,
       uPreserveAlpha: preserveAlpha ? 1 : 0,
     });

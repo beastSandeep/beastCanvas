@@ -39,7 +39,7 @@ export function isVec2Like(value: unknown): value is Vec2Like {
 /** True if `value` can be converted to a 3D vector via `toVec3()` / `vec3Like()`. */
 export function isVec3Like(value: unknown): value is Vec3Like {
   if (typeof value === "number") return true;
-  if (value instanceof Vector3) return true;
+  if (value instanceof Vector3 || value instanceof Vector2) return true;
   if (Array.isArray(value)) return typeof value[0] === "number";
   return (
     typeof value === "object" &&
@@ -75,11 +75,12 @@ export function toVec2(
 
 /** Converts any `Vec3Like` input into a `[x, y, z]` tuple. */
 export function toVec3(
-  input: Vec3Like,
+  input: Vec3Like | Vec2Like,
   fallback: readonly [number, number, number] = [0, 0, 0],
 ): [number, number, number] {
   if (typeof input === "number") return [input, input, input];
   if (input instanceof Vector3) return [input.x(), input.y(), input.z()];
+  if (input instanceof Vector2) return [input.x(), input.y(), fallback[2]];
   if (Array.isArray(input)) {
     return [input[0] ?? fallback[0], input[1] ?? fallback[1], input[2] ?? fallback[2]];
   }

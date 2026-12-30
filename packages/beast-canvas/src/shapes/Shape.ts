@@ -98,7 +98,7 @@ export interface ShapeOptions extends NodeOptions {
   /** Border / outline color or reactive getter `() => ...`. */
   stroke?: SignalProp<SolidColorInput>;
   /** Outline stroke width in pixels. @default 0 */
-  lineWidth?: number;
+  strokeWidth?: number;
 }
 
 /**
@@ -181,7 +181,7 @@ export abstract class Shape extends Node {
   readonly stroke: CallableSignal<SolidColorInput, this> & ColorTweenMethods;
   private reactiveFill: (() => FillInput) | null = null;
   private reactiveStroke: (() => SolidColorInput) | null = null;
-  lineWidth: number;
+  strokeWidth: number;
 
   constructor(options: ShapeOptions = {}) {
     super(options);
@@ -234,7 +234,7 @@ export abstract class Shape extends Node {
       },
     );
 
-    this.lineWidth = options.lineWidth ?? 0;
+    this.strokeWidth = options.strokeWidth ?? 0;
     this.blendMode = options.composite ?? options.blendMode ?? "normal";
     this.mask = options.mask ?? null;
     this.maskChannel = options.maskChannel;
@@ -272,7 +272,7 @@ export abstract class Shape extends Node {
       return false;
     }
     if (src instanceof ProceduralTexture) {
-      const tex = src.render(ctx, src.speed() !== 0 ? performance.now() / 1000 : 0);
+      const tex = src.render(ctx, src.speed() !== 0 ? ctx.time : 0);
       gl.activeTexture(gl.TEXTURE0 + unit);
       if (!tex) {
         gl.bindTexture(gl.TEXTURE_2D, null);

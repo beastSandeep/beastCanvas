@@ -11,8 +11,8 @@ import {
   Line,
   makeScene,
   play,
-  ProceduralTexture,
   Rect,
+  ShaderTexture,
   Txt,
   waitFor,
   type SceneView,
@@ -170,12 +170,6 @@ void main() {
 }
 `;
 
-class KaleidoscopeTexture extends ProceduralTexture {
-  protected getFragmentShader(): string {
-    return KALEIDOSCOPE_FRAG;
-  }
-}
-
 interface BeatContext {
   view: SceneView;
   glowA: Circle;
@@ -203,7 +197,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
       ],
     }),
     stroke: "#38bdf8",
-    lineWidth: 5,
+    strokeWidth: 5,
   });
   const prismInner = new Rect({
     name: "prism-inner",
@@ -221,7 +215,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
       ],
     }),
     stroke: "#f8fafc",
-    lineWidth: 3,
+    strokeWidth: 3,
   });
   const burstRed = new Circle({
     name: "burst-red",
@@ -280,7 +274,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#38bdf8",
-    lineWidth: 5,
+    strokeWidth: 5,
     blendMode: "add",
   });
   const prismFlare = new LensFlare({
@@ -303,7 +297,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(56, 189, 248, 0.28)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const heroRingB = new Circle({
     name: "hero-ring-b",
@@ -312,7 +306,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(168, 85, 247, 0.2)",
-    lineWidth: 1.5,
+    strokeWidth: 1.5,
   });
   const heroRingC = new Circle({
     name: "hero-ring-c",
@@ -321,7 +315,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(244, 63, 94, 0.14)",
-    lineWidth: 1.5,
+    strokeWidth: 1.5,
   });
   const heroRays: Rect[] = [];
   const heroRayGroup = new Group({ name: "hero-rays", opacity: 0.9 });
@@ -359,7 +353,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
       ],
     }),
     stroke: "rgba(255, 255, 255, 0.28)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const chipRight = new Rect({
     name: "hero-chip-right",
@@ -377,7 +371,7 @@ function* beat1PrismIgnition({ view, glowA, exitBeat }: BeatContext): ThreadGene
       ],
     }),
     stroke: "rgba(255, 255, 255, 0.28)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const chipLeftTxt = new Txt({
     name: "hero-chip-left-txt",
@@ -554,21 +548,21 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
     radius: 124,
     fill: "#38bdf8",
     stroke: "rgba(255, 255, 255, 0.62)",
-    lineWidth: 4,
+    strokeWidth: 4,
   });
   const wheelOuterHalo = new Circle({
     name: "wheel-outer-halo",
     radius: 368,
     fill: "rgba(0, 0, 0, 0)",
     stroke: () => wheelCore.fillColor().withAlpha(0.28),
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const wheelOrbitRing = new Circle({
     name: "wheel-orbit-ring",
     radius: 300,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(148, 163, 184, 0.3)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const wheelTicks = new Group({ name: "wheel-ticks" });
   for (let i = 0; i < 12; i++) {
@@ -597,7 +591,7 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: () => wheelCore.fillColor(),
-    lineWidth: 3.5,
+    strokeWidth: 3.5,
     blendMode: "add",
   });
   const wheelPointer = new Line({
@@ -605,7 +599,7 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
     from: [0, 136],
     to: [0, 252],
     stroke: () => wheelCore.fillColor().withAlpha(0.85),
-    lineWidth: 3,
+    strokeWidth: 3,
     blendMode: "add",
   });
   const wheelCoreGlow = new Circle({
@@ -632,7 +626,7 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
     radius: 38,
     fill: "rgba(15, 23, 42, 0.62)",
     stroke: () => wheelCore.fillColor().withAlpha(0.45),
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const wheelCodeTxt = new Txt({
     name: "wheel-code-txt",
@@ -667,7 +661,7 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
         from: [0, 0],
         to: [sx, sy],
         stroke: "rgba(148, 163, 184, 0.2)",
-        lineWidth: 1.5,
+        strokeWidth: 1.5,
       }),
     );
     const sat = new Circle({
@@ -678,7 +672,7 @@ function* beat2OrbitalWheel({ view, glowA, shiftGlow, exitBeat }: BeatContext): 
       scale: 0,
       fill: f.color,
       stroke: "#f8fafc",
-      lineWidth: 3,
+      strokeWidth: 3,
     });
     satellites.push(sat);
     wheelGroup.add(sat);
@@ -768,7 +762,7 @@ function* beat3ColorSpaceCompare({ view, glowA, shiftGlow, exitBeat }: BeatConte
     from: [-barW / 2, -245],
     to: [-barW / 2, 235],
     stroke: "#f8fafc",
-    lineWidth: 4,
+    strokeWidth: 4,
     opacity: 0,
     blendMode: "add",
   });
@@ -824,7 +818,7 @@ function* beat3ColorSpaceCompare({ view, glowA, shiftGlow, exitBeat }: BeatConte
     radius: 26,
     fill: () => Color.mix("#2563eb", "#facc15", cmpProgress(), "srgb"),
     stroke: "#f8fafc",
-    lineWidth: 4,
+    strokeWidth: 4,
     opacity: 0,
   });
   const scanDotOklch = new Circle({
@@ -834,7 +828,7 @@ function* beat3ColorSpaceCompare({ view, glowA, shiftGlow, exitBeat }: BeatConte
     radius: 26,
     fill: () => Color.mix("#2563eb", "#facc15", cmpProgress(), "oklch"),
     stroke: "#38bdf8",
-    lineWidth: 4,
+    strokeWidth: 4,
     opacity: 0,
   });
   const cmpSub = new Txt({
@@ -918,7 +912,7 @@ function* beat4ColorMixCollision({ view, glowA, shiftGlow, exitBeat }: BeatConte
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#fde68a",
-    lineWidth: 10,
+    strokeWidth: 10,
     blendMode: "add",
   });
   const mixFlare = new LensFlare({
@@ -942,7 +936,7 @@ function* beat4ColorMixCollision({ view, glowA, shiftGlow, exitBeat }: BeatConte
     scale: 0,
     fill: "color-mix(in oklch, crimson 45%, gold)",
     stroke: "#fde68a",
-    lineWidth: 5,
+    strokeWidth: 5,
   });
   const mixLabel = new Txt({
     name: "mix-label",
@@ -960,7 +954,7 @@ function* beat4ColorMixCollision({ view, glowA, shiftGlow, exitBeat }: BeatConte
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#fb7185",
-    lineWidth: 5,
+    strokeWidth: 5,
     blendMode: "add",
   });
   const orbCrimsonGlow = new Circle({
@@ -985,13 +979,13 @@ function* beat4ColorMixCollision({ view, glowA, shiftGlow, exitBeat }: BeatConte
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(253, 230, 138, 0.35)",
-    lineWidth: 2.5,
+    strokeWidth: 2.5,
   });
   const mixFormula = new Group({ name: "mix-formula", y: -398, opacity: 0, scale: 0.85 });
   mixFormula.add(
-    new Circle({ name: "mf-a", x: -136, radius: 20, fill: "crimson", stroke: "#f8fafc", lineWidth: 2.5 }),
+    new Circle({ name: "mf-a", x: -136, radius: 20, fill: "crimson", stroke: "#f8fafc", strokeWidth: 2.5 }),
     new Txt({ name: "mf-plus", text: "+", x: -78, fontSize: 28, fontWeight: 800, fill: "rgba(248, 250, 252, 0.72)" }),
-    new Circle({ name: "mf-b", x: -20, radius: 20, fill: "gold", stroke: "#f8fafc", lineWidth: 2.5 }),
+    new Circle({ name: "mf-b", x: -20, radius: 20, fill: "gold", stroke: "#f8fafc", strokeWidth: 2.5 }),
     new Txt({ name: "mf-eq", text: "=", x: 38, fontSize: 28, fontWeight: 800, fill: "rgba(248, 250, 252, 0.72)" }),
     new Rect({
       name: "mf-out",
@@ -1001,7 +995,7 @@ function* beat4ColorMixCollision({ view, glowA, shiftGlow, exitBeat }: BeatConte
       radius: 20,
       fill: "color-mix(in oklch, crimson 45%, gold)",
       stroke: "#fde68a",
-      lineWidth: 2.5,
+      strokeWidth: 2.5,
     }),
   );
   const mixIntroTitle = new Txt({
@@ -1213,7 +1207,7 @@ function* beat5LinearGradients({ view, glowA, shiftGlow, exitBeat }: BeatContext
     radius: 44,
     fill: Color.linear({ angle: linPresets[0].angle, stops: linPresets[0].stops }),
     stroke: "rgba(255, 255, 255, 0.42)",
-    lineWidth: 3,
+    strokeWidth: 3,
   });
   const linAxisLine = new Line({
     name: "lin-axis-line",
@@ -1221,7 +1215,7 @@ function* beat5LinearGradients({ view, glowA, shiftGlow, exitBeat }: BeatContext
     to: [320, 0],
     y: 20,
     stroke: "rgba(255, 255, 255, 0.7)",
-    lineWidth: 3,
+    strokeWidth: 3,
     endArrow: true,
     arrowSize: 16,
   });
@@ -1329,7 +1323,7 @@ function* beat6RadialGradients({ view, glowA, shiftGlow, exitBeat }: BeatContext
     radius: 215,
     fill: Color.radial({ center: [-0.14, 0.14], radius: 0.65, stops: radPresets[0].stops }),
     stroke: "rgba(255, 255, 255, 0.25)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const radSatA = new Circle({
     name: "rad-sat-a",
@@ -1390,7 +1384,7 @@ function* beat6RadialGradients({ view, glowA, shiftGlow, exitBeat }: BeatContext
     radius: 375,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(148, 163, 184, 0.16)",
-    lineWidth: 1.5,
+    strokeWidth: 1.5,
   });
   const radSub = new Txt({
     name: "rad-sub",
@@ -1443,7 +1437,7 @@ function* beat7LivingSpectrum({ view, glowA, exitBeat }: BeatContext): ThreadGen
     rotation: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#38bdf8",
-    lineWidth: 6,
+    strokeWidth: 6,
   });
   const ringMid = new Rect({
     name: "ring-mid",
@@ -1453,14 +1447,14 @@ function* beat7LivingSpectrum({ view, glowA, exitBeat }: BeatContext): ThreadGen
     rotation: 45,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#f43f5e",
-    lineWidth: 8,
+    strokeWidth: 8,
   });
   const specCore = new Circle({
     name: "spec-core",
     radius: 118,
     fill: "#f43f5e",
     stroke: "#ffffff",
-    lineWidth: 4,
+    strokeWidth: 4,
   });
   const cmdTxt = new Txt({
     name: "cmd-txt",
@@ -1493,7 +1487,7 @@ function* beat7LivingSpectrum({ view, glowA, exitBeat }: BeatContext): ThreadGen
     rotation: 22.5,
     fill: "rgba(0, 0, 0, 0)",
     stroke: () => specCore.fillColor().withAlpha(0.28),
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const specSub = new Txt({
     name: "spec-sub",
@@ -1546,7 +1540,7 @@ function* beat8KaleidoscopeShader({ view, glowA, exitBeat }: BeatContext): Threa
   void glowA;
   // BEAT 8: SHADER KALEIDOSCOPE SYMPHONY (52.5 -> 57.0s)
   // ===========================================================================
-  const kaleidoTex = new KaleidoscopeTexture({
+  const kaleidoTex = new ShaderTexture(KALEIDOSCOPE_FRAG, {
     width: 960,
     height: 540,
     speed: 1.0,
@@ -1627,7 +1621,7 @@ function* beat9Outro({ view, glowA, shiftGlow }: BeatContext): ThreadGenerator {
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#38bdf8",
-    lineWidth: 4,
+    strokeWidth: 4,
     blendMode: "add",
   });
   const outroFlare = new LensFlare({
@@ -1649,7 +1643,7 @@ function* beat9Outro({ view, glowA, shiftGlow }: BeatContext): ThreadGenerator {
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(56, 189, 248, 0.25)",
-    lineWidth: 2,
+    strokeWidth: 2,
   });
   const outroHaloB = new Circle({
     name: "outro-halo-b",
@@ -1658,7 +1652,7 @@ function* beat9Outro({ view, glowA, shiftGlow }: BeatContext): ThreadGenerator {
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "rgba(244, 114, 182, 0.2)",
-    lineWidth: 1.5,
+    strokeWidth: 1.5,
   });
   const outroTicks = new Group({ name: "outro-ticks", opacity: 0 });
   for (let i = 0; i < 8; i++) {
@@ -1685,7 +1679,7 @@ function* beat9Outro({ view, glowA, shiftGlow }: BeatContext): ThreadGenerator {
     opacity: 0,
     fill: "rgba(0, 0, 0, 0)",
     stroke: "#f472b6",
-    lineWidth: 3.5,
+    strokeWidth: 3.5,
     blendMode: "add",
   });
   const outroBar = new Rect({

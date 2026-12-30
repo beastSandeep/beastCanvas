@@ -309,7 +309,7 @@ export class Polygon extends Shape {
       if (p[1] > maxY) maxY = p[1];
     }
 
-    const pad = this.padding + this.lineWidth;
+    const pad = this.padding + this.strokeWidth;
     const w = Math.max(8, Math.ceil(maxX - minX + pad * 2));
     const h = Math.max(8, Math.ceil(maxY - minY + pad * 2));
     const cx = (minX + maxX) * 0.5;
@@ -401,11 +401,11 @@ export class Polygon extends Shape {
         }
       }
     }
-    if (this.stroke() && this.lineWidth > 0) {
+    if (this.stroke() && this.strokeWidth > 0) {
       const rgba = Color.toRGBA(this.stroke() as SolidColorInput);
       if (rgba[3] > 0.001) {
         c2d.strokeStyle = `rgba(${Math.round(rgba[0] * 255)},${Math.round(rgba[1] * 255)},${Math.round(rgba[2] * 255)},${rgba[3]})`;
-        c2d.lineWidth = this.lineWidth;
+        c2d.lineWidth = this.strokeWidth;
         c2d.stroke();
       }
     }
@@ -424,7 +424,7 @@ export class Polygon extends Shape {
   ): void {
     const gl = ctx.gl;
     const curRadius = Math.max(0, this.radius());
-    const hasStroke = this.lineWidth > 0 && Color.toRGBA(this.stroke())[3] > 0.001;
+    const hasStroke = this.strokeWidth > 0 && Color.toRGBA(this.stroke())[3] > 0.001;
 
     const fillVal = this.fill();
     const isLinearGrad = fillVal instanceof LinearGradient;
@@ -530,12 +530,12 @@ export class Polygon extends Shape {
     if (
       fillKey !== this.lastFillKey ||
       strokeKey !== this.lastStrokeKey ||
-      this.lineWidth !== this.lastLineWidth ||
+      this.strokeWidth !== this.lastLineWidth ||
       curRadius !== this.lastRadius
     ) {
       this.lastFillKey = fillKey;
       this.lastStrokeKey = strokeKey;
-      this.lastLineWidth = this.lineWidth;
+      this.lastLineWidth = this.strokeWidth;
       this.lastRadius = curRadius;
       this.dirty = true;
     }

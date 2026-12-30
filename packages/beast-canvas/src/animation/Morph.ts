@@ -52,8 +52,8 @@ export interface MorphToOptions {
   fill?: FillInput;
   /** Override stroke during the morph. Defaults to `from`'s stroke. */
   stroke?: SolidColorInput;
-  /** Override lineWidth during the morph. Defaults to `from`'s lineWidth. */
-  lineWidth?: number;
+  /** Override strokeWidth during the morph. Defaults to `from`'s strokeWidth. */
+  strokeWidth?: number;
   /** Override blendMode during the morph. Defaults to `from`'s blendMode. */
   blendMode?: PolygonOptions["blendMode"];
   /** Hide `from` while morphing and keep it hidden after completion. @default true */
@@ -217,7 +217,7 @@ export class Morph {
         ? (rawFromStroke as SolidColorInput)
         : undefined);
     const baseLineWidth =
-      options.lineWidth ?? (!isPointArray(options.from) ? options.from.lineWidth : 0);
+      options.strokeWidth ?? (!isPointArray(options.from) ? options.from.strokeWidth : 0);
     const baseBlendMode =
       options.blendMode ?? (!isPointArray(options.from) ? options.from.blendMode : "normal");
 
@@ -226,7 +226,7 @@ export class Morph {
       points: clonePoints(this.fromPts),
       fill: baseFill,
       stroke: baseStroke,
-      lineWidth: baseLineWidth,
+      strokeWidth: baseLineWidth,
       blendMode: baseBlendMode,
       radius: options.radius ?? 0,
       opacity: options.opacity ?? this.fromOpacity,
@@ -453,7 +453,7 @@ export class Morph {
       trackFrom: options.trackFrom ?? false,
       fill: options.fill,
       stroke: options.stroke,
-      lineWidth: options.lineWidth,
+      strokeWidth: options.strokeWidth,
       blendMode: options.blendMode,
     });
 

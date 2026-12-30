@@ -26,7 +26,7 @@ export interface LineOptions extends ShapeOptions {
   startArrow?: boolean;
   /** Draw an arrowhead at the end of the line. */
   endArrow?: boolean;
-  /** Arrowhead length/width scale in local units (defaults to `lineWidth * 2.5`). */
+  /** Arrowhead length/width scale in local units (defaults to `strokeWidth * 2.5`). */
   arrowSize?: number;
   /** Trim distance from the start point. */
   startOffset?: number;
@@ -189,7 +189,7 @@ export class Line extends Shape {
     super({
       ...options,
       stroke: options.stroke ?? "#ffffff",
-      lineWidth: options.lineWidth ?? 4,
+      strokeWidth: options.strokeWidth ?? 4,
     });
     this._from =
       typeof options.from === "function"
@@ -287,7 +287,7 @@ export class Line extends Shape {
     if (e <= s + 1e-4) return;
 
     const { program, vao } = getLineGPU(ctx);
-    const arrowSz = this.arrowSize ?? Math.max(8, this.lineWidth * 2.5);
+    const arrowSz = this.arrowSize ?? Math.max(8, this.strokeWidth * 2.5);
     const poly: Vec2[] = this.points && this.points.length >= 2 ? this.points : [this.from, this.to];
 
     // Compute cumulative segment lengths for start/end trimming
@@ -344,7 +344,7 @@ export class Line extends Shape {
       const drawStartArrow = isFirst && this.startArrow;
       const drawEndArrow = isLast && this.endArrow;
       const arrowPad = drawStartArrow || drawEndArrow ? arrowSz * 2 : 0;
-      const pad = Math.max(this.lineWidth, 0) + arrowPad + 6;
+      const pad = Math.max(this.strokeWidth, 0) + arrowPad + 6;
 
       this.mvp.set(viewProj).multiply(model).translate(cx, cy, 0);
       program.use();
@@ -353,7 +353,7 @@ export class Line extends Shape {
         uQuadSize: [maxX - minX + pad, maxY - minY + pad],
         uLineA: [a[0] - cx, a[1] - cy],
         uLineB: [b[0] - cx, b[1] - cy],
-        uLineWidth: this.lineWidth,
+        uLineWidth: this.strokeWidth,
         uDash: this.lineDash ?? [0, 0],
         uStartArrow: drawStartArrow ? 1 : 0,
         uEndArrow: drawEndArrow ? 1 : 0,

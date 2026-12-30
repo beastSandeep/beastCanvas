@@ -18,6 +18,8 @@ export class GLContext {
   readonly gl: WebGL2RenderingContext;
   readonly canvas: HTMLCanvasElement;
   dpr: number;
+  /** Deterministic timeline timestamp in seconds for the current frame (set by `Renderer.render`). */
+  time = 0;
 
   // Cached GPU state slots — prevents redundant gl.* state changes
   private activeProgram: WebGLProgram | null = null;

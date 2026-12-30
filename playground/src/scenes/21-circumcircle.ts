@@ -35,9 +35,9 @@ export default makeScene("moving-circumcircle", function* (view) {
   for (let x = -840; x <= 840; x += 140)
     for (let y = -480; y <= 480; y += 120) grid.add(new Circle({ name: `dot-${x}-${y}`, ref: dots, x, y, radius: 3, fill: accent }));
 
-  const edge = (from: Pt | (() => Pt), to: Pt | (() => Pt)) => new Line({ from, to, stroke: soft, lineWidth: 3.5 });
+  const edge = (from: Pt | (() => Pt), to: Pt | (() => Pt)) => new Line({ from, to, stroke: soft, strokeWidth: 3.5 });
   const bisector = (m: Pt | (() => Pt)) =>
-    new Line({ from: m, to: O, lineDash: [10, 10], stroke: () => accent().withAlpha(0.5), lineWidth: 2, opacity: valid });
+    new Line({ from: m, to: O, lineDash: [10, 10], stroke: () => accent().withAlpha(0.5), strokeWidth: 2, opacity: valid });
   const dot = (pt: Pt | (() => Pt), r: number, fill: () => Color, opacity?: () => number) =>
     new Circle({
       x: () => (typeof pt === "function" ? pt()[0] : pt[0]),
@@ -45,7 +45,7 @@ export default makeScene("moving-circumcircle", function* (view) {
       radius: r,
       fill,
       stroke: bg,
-      lineWidth: 3,
+      strokeWidth: 3,
       opacity,
     });
 
@@ -54,8 +54,8 @@ export default makeScene("moving-circumcircle", function* (view) {
   view.add(
     new Rect({ name: "bg", width: 2400, height: 1400, fill: bg }),
     grid,
-    new Line({ name: "track-A", from: [-420, 0], to: [420, 0], lineDash: [6, 8], stroke: () => accent().withAlpha(0.32), lineWidth: 2 }),
-    new Line({ name: "collinear-line", from: [0, -560], to: [0, 560], stroke: accent, lineWidth: 5, opacity: () => 1 - valid() }),
+    new Line({ name: "track-A", from: [-420, 0], to: [420, 0], lineDash: [6, 8], stroke: () => accent().withAlpha(0.32), strokeWidth: 2 }),
+    new Line({ name: "collinear-line", from: [0, -560], to: [0, 560], stroke: accent, strokeWidth: 5, opacity: () => 1 - valid() }),
     new Circle({
       name: "glow",
       x: () => O()[0],
@@ -63,7 +63,7 @@ export default makeScene("moving-circumcircle", function* (view) {
       radius: R,
       fill: "transparent",
       stroke: () => accent().withAlpha(0.25),
-      lineWidth: 14,
+      strokeWidth: 14,
       opacity: valid,
     }),
     new Circle({
@@ -73,13 +73,13 @@ export default makeScene("moving-circumcircle", function* (view) {
       radius: R,
       fill: () => accent().withAlpha(0.08),
       stroke: accent,
-      lineWidth: 4,
+      strokeWidth: 4,
       opacity: valid,
     }),
     bisector(() => mid(A(), B)),
     bisector(mid(B, C)),
     bisector(() => mid(C, A())),
-    new Line({ name: "radius-OA", from: O, to: A, stroke: accent, lineWidth: 3, endArrow: true, arrowSize: 12, opacity: valid }),
+    new Line({ name: "radius-OA", from: O, to: A, stroke: accent, strokeWidth: 3, endArrow: true, arrowSize: 12, opacity: valid }),
     edge(A, B),
     edge(B, C),
     edge(C, A),

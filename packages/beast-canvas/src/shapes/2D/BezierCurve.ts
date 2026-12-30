@@ -49,7 +49,7 @@ export interface BezierCurveOptions extends ShapeOptions {
   /** End point. Defaults to `[120, 40]`. */
   p3?: Vec2Like;
   /** Stroke thickness in pixels (defaults to `5`). */
-  lineWidth?: number;
+  strokeWidth?: number;
   /** Number of tessellated curve segments (defaults to `64`). */
   segments?: number;
 }
@@ -106,7 +106,7 @@ export class BezierCurve extends Shape {
   p1: [number, number];
   p2: [number, number];
   p3: [number, number];
-  lineWidth: number;
+  strokeWidth: number;
   segments: number;
 
   private mvp = new Matrix4();
@@ -120,7 +120,7 @@ export class BezierCurve extends Shape {
     this.p1 = options.p1 !== undefined ? toVec2(options.p1) : [-50, 90];
     this.p2 = options.p2 !== undefined ? toVec2(options.p2) : [50, -90];
     this.p3 = options.p3 !== undefined ? toVec2(options.p3) : [120, 40];
-    this.lineWidth = options.lineWidth ?? 5;
+    this.strokeWidth = options.strokeWidth ?? 5;
     this.segments = Math.max(4, Math.floor(options.segments ?? 64));
   }
 
@@ -133,7 +133,7 @@ export class BezierCurve extends Shape {
     const segs = Math.max(4, Math.floor(this.segments));
     const vertCount = (segs + 1) * 2;
     const data = new Float32Array(vertCount * 3);
-    const halfW = Math.max(0.5, this.lineWidth * 0.5);
+    const halfW = Math.max(0.5, this.strokeWidth * 0.5);
 
     const pts: [number, number][] = [];
     for (let i = 0; i <= segs; i++) {

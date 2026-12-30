@@ -254,3 +254,56 @@ Purpose: Track all user-side API changes so docs-pug/ can be updated in one batc
         * Upgraded playground/src/scenes/20-color-showcase.ts into 9 standalone beat generators,
           added custom Shadertoy KaleidoscopeTexture, live sRGB vs OKLCH readouts, unified exitBeat()
           cross-dissolves, and `"difference"` negative caption text.
+
+17. SHADER TEXTURE, PATH PEN TOOL, STUDIO POST-FX & SMART MOTION BLUR (2026-12-30)
+    - textures/ShaderTexture.ts & deterministic GLContext.time:
+        * Added WebGL2 GLSL ES 3.00 ShaderTexture helper (auto-prepends headers/standard
+          uniforms when omitted, resolves static & reactive custom uniforms).
+        * Added GLContext.time set in Renderer.ts and used in Shape.ts so procedural/custom
+          shaders run deterministically at export speed instead of wall-clock performance.now().
+    - VideoExporter.ts & Studio.ts ranged frame export:
+        * Ranged frame exports now start numbering at the actual start frame with 5-digit
+          zero-padding (e.g., frame_00120.png).
+        * Upgraded Render Range card with live F{start}-{end} · {count}f readout and Set In / Set Out / Full.
+    - shapes/2D/Path.ts, Node.ts & core/vecLike.ts:
+        * Added code-first Pen Tool Path class supporting mixed anchor points, per-vertex radius
+          corner fillets, relative in/out handles, mode: "symmetric", auto-smooth Catmull-Rom,
+          raw SVG data/d, fluent chaining (startAt/M, lineTo, quadTo, cubicTo, arcTo, curveTo,
+          rect, circle, close, clear), gradient fills, trim signals (start/end/offset/fillOpacity),
+          drawStroke()/write()/trace(), and getPointAtPercentage(t) returning Vector2 position/normal.
+        * Renamed lineWidth -> strokeWidth across the library (preserving native Canvas2D lineWidth).
+        * Added reactive position (Vec2Like | Vec3Like | getter) and rotation/rotationZ getters on Node.
+        * Fixed toVec3() and isVec3Like() in core/vecLike.ts to properly handle Vector2 instances
+          (fixes NaN matrix / invisible shape when passing getPointAtPercentage().position directly).
+    - ui/PathBuilder.ts:
+        * Rebuilt with Mirror Symmetry (Off | X | Y | XY), Flip H/V/Center/Rev, per-vertex Corner R,
+          Undo/Redo, live Y-up HUD, and 5 copyable code export formats.
+    - renderer/PostProcess.ts & renderer/Renderer.ts (Smart Motion Blur & All-Signal Effects):
+        * All 34 PostProcess effects (including bloom, grain, glitch, vignette, blur, chromatic,
+          color grading, stylized, symmetry/warp, and all motion blur controls) are callable
+          NumberSignals: fx() to read, fx(v) to set, yield* fx(v, duration, ease) to tween.
+        * Added directional + radial GPU motion blur post-FX with callable signals:
+          motionBlur (default 0 / OFF), motionBlurAngle (0), motionBlurSamples (12),
+          motionBlurRadial (0), motionBlurForAll (default 0 / false),
+          motionBlurShutter (default 18), motionBlurThreshold (default 0.0008),
+          motionBlurMax (default 1), and convenience setter
+          setMotionBlur(amount, { angle, samples, radial, forAll, shutter, threshold, max }).
+        * No `smart: true` option is needed: whenever motionBlur > 0, velocity-based blur
+          automatically tracks moving shapes (static backgrounds, text, and stationary shapes
+          stay razor sharp). Opt into scene-wide moving shapes with `forAll: true` or use per-shape
+          `shape.fx.motionBlur(...)`.
+        * Added getSnapshot() and applySnapshot() for clean .meta serialization.
+    - ui/studio/ (Dedicated Post-FX & Effects Tab + Slider UX + .meta Sync):
+        * Modularized Studio tabs into ui/studio/tabs/ (shortcuts, hierarchy, curves, generator, camera, effects).
+        * Removed Post-Process Effects from Video Settings; added dedicated "effects" rail icon & tab.
+        * Added segmented Auto (Moving) | Manual (Frame) pill (no checkboxes) and dimmed inactive
+          sliders when Strength is 0.
+        * Added Viewport FX and Render FX master toggle buttons (synced in .meta effectsEnabled)
+          backed by renderer.effectsEnabled so effects can be toggled independently on preview and export.
+        * Scoped UI effect persistence per scene (StudioMetaData.effectsByScene) so new scenes
+          always start cleanly with motion blur and all other effects OFF.
+        * Added dbl-click section box/title reset, dbl-click single slider/label reset,
+          Ctrl/Shift+drag fine control (0.05× / 0.1×), and editable numeric inputs with arrow-key nudge.
+    - Playground:
+        * Added playground/src/scenes/22-path-showcase.ts.
+        * Added playground/src/scenes/23-motion-blur-showcase.ts.

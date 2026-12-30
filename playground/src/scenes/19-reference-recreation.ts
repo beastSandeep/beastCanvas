@@ -141,7 +141,7 @@ function createCosmosFlower(
     name: `${name}-stem`,
     tension: 0.55,
     stroke: "rgba(104, 122, 82, 0.36)",
-    lineWidth: Math.max(4, 10 * scale),
+    strokeWidth: Math.max(4, 10 * scale),
     points: [[0, -10 * scale], [stemEnd[0] * 0.38, stemEnd[1] * 0.52], stemEnd],
   });
 
@@ -325,28 +325,28 @@ export default makeScene("reference-recreation", function* (view) {
     from: [-291, -560],
     to: [-291, 560],
     stroke: gridLineColor,
-    lineWidth: 1.8,
+    strokeWidth: 1.8,
   });
   const gridVertRight = new Line({
     name: "grid-v-right",
     from: [288, -560],
     to: [288, 560],
     stroke: gridLineColor,
-    lineWidth: 1.8,
+    strokeWidth: 1.8,
   });
   const gridHorizTop = new Line({
     name: "grid-h-top",
     from: [-980, 405],
     to: [980, 405],
     stroke: gridLineColor,
-    lineWidth: 1.8,
+    strokeWidth: 1.8,
   });
   const gridHorizBottom = new Line({
     name: "grid-h-bottom",
     from: [-980, -402],
     to: [980, -402],
     stroke: gridLineColor,
-    lineWidth: 1.8,
+    strokeWidth: 1.8,
   });
   const gridDotCoords: [number, number][] = [
     [-291, 405],
@@ -459,7 +459,7 @@ export default makeScene("reference-recreation", function* (view) {
     name: "keyhole-stem-tl",
     width: 14,
     height: 0,
-    lineWidth: 0,
+    strokeWidth: 0,
     fill: "#e9e6e1",
     x: -50,
     y: () => -50 - keyholeStemTL.height() * 0.5,
@@ -498,7 +498,7 @@ export default makeScene("reference-recreation", function* (view) {
     name: "keyhole-stem-br",
     width: 14,
     height: 0,
-    lineWidth: 0,
+    strokeWidth: 0,
     fill: "#e9e6e1",
     x: -50,
     y: () => -50 - keyholeStemBR.height() * 0.5,
@@ -533,7 +533,7 @@ export default makeScene("reference-recreation", function* (view) {
     name: "pointer",
     width: 377,
     height: 322,
-    lineWidth: 0,
+    strokeWidth: 0,
     scale: 0.34,
     d: "M -148.1 -0.9 C -182.2 -60.5, 0 -239.2, 0 -239.2 C 0 -239.2, 170.5 -61.3, 147.1 -1.8 C 123.7 57.7, 71.1 -30.7, -1.9 -30.7 C -74.9 -30.7, -114 58.7, -148.1 -0.9 Z",
     viewBox: [-195, -252, 377, 322],
@@ -688,7 +688,7 @@ export default makeScene("reference-recreation", function* (view) {
     radius: 350,
     fill: "rgba(255, 110, 170, 0.07)",
     stroke: "rgba(255, 170, 210, 0.14)",
-    lineWidth: 2,
+    strokeWidth: 2,
     blendMode: "add",
   });
   const bokehMid = new Circle({
@@ -698,7 +698,7 @@ export default makeScene("reference-recreation", function* (view) {
     radius: 126,
     fill: "rgba(255, 140, 195, 0.14)",
     stroke: "rgba(255, 210, 230, 0.22)",
-    lineWidth: 1.5,
+    strokeWidth: 1.5,
     blendMode: "add",
   });
   const bokehSmall = new Circle({
@@ -719,7 +719,7 @@ export default makeScene("reference-recreation", function* (view) {
       oy + Math.sin((64 * Math.PI) / 180) * beamLen,
     ],
     stroke: "rgba(255, 255, 255, 0.85)",
-    lineWidth: 2,
+    strokeWidth: 2,
     blendMode: "add",
   });
   const hairlineBottom = new Line({
@@ -730,7 +730,7 @@ export default makeScene("reference-recreation", function* (view) {
       oy + Math.sin((16 * Math.PI) / 180) * beamLen,
     ],
     stroke: "rgba(255, 255, 255, 0.82)",
-    lineWidth: 2,
+    strokeWidth: 2,
     blendMode: "add",
   });
 

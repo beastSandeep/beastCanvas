@@ -1,0 +1,12 @@
+export { renderCameraTab } from "./cameraTab";
+export type { CameraTabContext } from "./cameraTab";
+export { renderCurvesTab } from "./curvesTab";
+export type { CurvesTabContext } from "./curvesTab";
+export { renderEffectsTab } from "./effectsTab";
+export type { EffectsTabContext } from "./effectsTab";
+export { renderGeneratorTab } from "./generatorTab";
+export type { GeneratorTabContext } from "./generatorTab";
+export { renderHierarchyTab } from "./hierarchyTab";
+export type { HierarchyTabContext } from "./hierarchyTab";
+export { renderShortcutsTab } from "./shortcutsTab";
+export type { ShortcutsTabContext } from "./shortcutsTab";

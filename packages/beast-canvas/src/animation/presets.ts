@@ -285,7 +285,7 @@ export function* write(
 ): ThreadGenerator {
   const target = fullText ?? txt.text();
   const origStroke = txt.stroke();
-  const origLineWidth = txt.lineWidth;
+  const origLineWidth = txt.strokeWidth;
   const origOpacity = txt.opacity() || 1;
   const hasVisibleStroke = Color.toRGBA(origStroke)[3] > 0.01;
   const activeLineWidth =
@@ -293,7 +293,7 @@ export function* write(
 
   txt.text(target);
   txt.stroke(hasVisibleStroke ? origStroke : (txt.fill() as SolidColorInput));
-  txt.lineWidth = activeLineWidth;
+  txt.strokeWidth = activeLineWidth;
   txt.fillOpacity = 1;
   txt.strokeProgress = 1;
   txt.writeProgress = 0;
@@ -308,7 +308,7 @@ export function* write(
 
   txt.text(target);
   txt.stroke(origStroke);
-  txt.lineWidth = origLineWidth;
+  txt.strokeWidth = origLineWidth;
   txt.fillOpacity = 1;
   txt.strokeProgress = 1;
   txt.writeProgress = 1;
@@ -351,14 +351,14 @@ export function* drawBorderThenFill(
 ): ThreadGenerator {
   if (shape instanceof Txt) {
     const origStroke = shape.stroke();
-    const origLineWidth = shape.lineWidth;
+    const origLineWidth = shape.strokeWidth;
     const origOpacity = shape.opacity() || 1;
     const hasVisibleStroke = Color.toRGBA(origStroke)[3] > 0.01;
     const activeLineWidth =
       origLineWidth > 0 ? origLineWidth : Math.max(0.9, Math.min(2.2, shape.fontSize * 0.016));
 
     shape.stroke(strokeColor ?? (hasVisibleStroke ? origStroke : (shape.fill() as SolidColorInput)));
-    shape.lineWidth = activeLineWidth;
+    shape.strokeWidth = activeLineWidth;
     shape.fillOpacity = 0;
     shape.strokeProgress = 0;
     shape.opacity(origOpacity);
@@ -376,13 +376,13 @@ export function* drawBorderThenFill(
         );
         shape.strokeProgress = 1;
         shape.fillOpacity = p;
-        shape.lineWidth = lerp(activeLineWidth, origLineWidth, p);
+        shape.strokeWidth = lerp(activeLineWidth, origLineWidth, p);
       }
       elapsed += yield;
     }
 
     shape.stroke(origStroke);
-    shape.lineWidth = origLineWidth;
+    shape.strokeWidth = origLineWidth;
     shape.fillOpacity = 1;
     shape.strokeProgress = 1;
     shape.opacity(origOpacity);
@@ -390,12 +390,12 @@ export function* drawBorderThenFill(
   }
 
   const origStroke = shape.stroke();
-  const origLineWidth = shape.lineWidth;
+  const origLineWidth = shape.strokeWidth;
   const origOpacity = shape.opacity() || 1;
   const activeStroke = strokeColor ?? (shape.fill() as SolidColorInput);
 
   shape.stroke(activeStroke);
-  shape.lineWidth = Math.max(3, origLineWidth);
+  shape.strokeWidth = Math.max(3, origLineWidth);
   shape.opacity(0);
 
   const split = duration * 0.55;
@@ -404,17 +404,17 @@ export function* drawBorderThenFill(
     if (elapsed < split) {
       const p = Easing.easeOutCubic(clamp01(elapsed / Math.max(1e-6, split)));
       shape.opacity(origOpacity * p * 0.55);
-      shape.lineWidth = lerp(0.5, Math.max(3, origLineWidth), p);
+      shape.strokeWidth = lerp(0.5, Math.max(3, origLineWidth), p);
     } else {
       const p = Easing.easeInOutCubic(clamp01((elapsed - split) / Math.max(1e-6, duration - split)));
       shape.opacity(lerp(origOpacity * 0.55, origOpacity, p));
-      shape.lineWidth = lerp(Math.max(3, origLineWidth), origLineWidth, p);
+      shape.strokeWidth = lerp(Math.max(3, origLineWidth), origLineWidth, p);
     }
     elapsed += yield;
   }
 
   shape.stroke(origStroke);
-  shape.lineWidth = origLineWidth;
+  shape.strokeWidth = origLineWidth;
   shape.opacity(origOpacity);
 }
 

@@ -90,6 +90,8 @@ test("vec2Like, vec3Like, vec4Like normalize scalars, tuples, and objects", () =
   assert.deepEqual(vec3Like([1, 2]), [1, 2, 0]);
   assert.deepEqual(vec3Like({ x: 1, z: 5 }), [1, 0, 5]);
   assert.deepEqual(vec3Like(new Vector3(1, 2, 3)), [1, 2, 3]);
+  assert.deepEqual(vec3Like(new Vector2(2, 9)), [2, 9, 0]);
+  assert.equal(isVec3Like(new Vector2(2, 9)), true);
   assert.equal(isVec3Like([1, 2]), true);
 
   assert.deepEqual(vec4Like(1), [1, 1, 1, 1]);

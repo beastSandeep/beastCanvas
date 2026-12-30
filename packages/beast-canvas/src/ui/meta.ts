@@ -20,6 +20,8 @@ export interface AudioTrackMetaData {
   offsetSeconds: number;
 }
 
+export type AntiAliasingMode = "off" | "msaa-2" | "msaa-4" | "msaa-8" | "fxaa" | "ssaa-2x";
+
 export interface StudioMetaData {
   version: number;
   shared: {
@@ -47,6 +49,8 @@ export interface StudioMetaData {
   };
   webgl: {
     msaaSamples: number;
+    viewAA?: AntiAliasingMode;
+    renderAA?: AntiAliasingMode;
     depthTest: boolean;
     alphaBlend: boolean;
     cullFace: boolean;
@@ -56,6 +60,9 @@ export interface StudioMetaData {
     height?: number;
   };
   audio?: Record<string, AudioTrackMetaData>;
+  effects?: Record<string, number>;
+  effectsByScene?: Record<string, Record<string, number>>;
+  effectsEnabled?: { viewport: boolean; render: boolean; pause?: boolean };
   scenes: Record<string, SceneMetaData>;
 }
 
@@ -95,6 +102,8 @@ export function createDefaultMeta(
     },
     webgl: {
       msaaSamples: 0,
+      viewAA: "fxaa",
+      renderAA: "ssaa-2x",
       depthTest: true,
       alphaBlend: true,
       cullFace: false,
@@ -104,6 +113,9 @@ export function createDefaultMeta(
       height: 152,
     },
     audio: {},
+    effects: {},
+    effectsByScene: {},
+    effectsEnabled: { viewport: true, render: true },
     scenes: {},
   };
 }

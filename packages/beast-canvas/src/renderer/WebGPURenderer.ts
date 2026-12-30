@@ -20,7 +20,7 @@ struct Uniforms {
   mvp: mat4x4<f32>,
   size: vec4<f32>,   // xy = size/radius, z = cornerRadius, w = kind (0=rect, 1=circle, 2=triangle)
   fill: vec4<f32>,
-  stroke: vec4<f32>, // xyz = color, w = lineWidth
+  stroke: vec4<f32>, // xyz = color, w = strokeWidth
   extra: vec4<f32>,  // x = opacity
 };
 
@@ -365,7 +365,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.lineWidth;
+        u[27] = s.strokeWidth;
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));
@@ -386,7 +386,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.lineWidth;
+        u[27] = s.strokeWidth;
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));
@@ -406,7 +406,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.lineWidth;
+        u[27] = s.strokeWidth;
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));

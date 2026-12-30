@@ -85,6 +85,7 @@ export type SidebarTab =
   | "inspector"
   | "generator"
   | "curves"
+  | "effects"
   | "debug"
   | "shortcuts";
 

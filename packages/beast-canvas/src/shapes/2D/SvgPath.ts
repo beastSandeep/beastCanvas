@@ -130,7 +130,7 @@ export class SvgPath extends Shape {
       ...options,
       fill: options.fill ?? "#38bdf8",
       stroke: options.stroke ?? "#f8fafc",
-      lineWidth: options.lineWidth ?? 2,
+      strokeWidth: options.strokeWidth ?? 2,
     });
     this.d = options.d;
     this.viewBox = options.viewBox ?? [0, 0, 100, 100];
@@ -214,11 +214,11 @@ export class SvgPath extends Shape {
     // Scale-aware oversampling (bucketed by 25% steps so small animations don't thrash)
     const targetRes = Math.min(8, Math.max(this.resolution, this.resolution * Math.max(1, worldScale)));
     const bucketRes = Math.ceil(targetRes * 2) / 2;
-    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.lineWidth}|${fo.toFixed(3)}|${sp.toFixed(3)}|${bucketRes}`;
+    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.strokeWidth}|${fo.toFixed(3)}|${sp.toFixed(3)}|${bucketRes}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return true;
     this.lastKey = key;
 
-    const pad = Math.max(4, this.lineWidth * 2 + 4);
+    const pad = Math.max(4, this.strokeWidth * 2 + 4);
     const scale = Math.min(bucketRes, 4096 / Math.max(this.width + pad * 2, this.height + pad * 2, 1));
     const pw = Math.max(4, Math.ceil((this.width + pad * 2) * scale));
     const ph = Math.max(4, Math.ceil((this.height + pad * 2) * scale));
@@ -247,10 +247,10 @@ export class SvgPath extends Shape {
       c2d.restore();
     }
     const strokeRgba = Color.toRGBA(this.stroke());
-    if (this.lineWidth > 0 && sp > 0.002 && strokeRgba[3] > 0.001) {
+    if (this.strokeWidth > 0 && sp > 0.002 && strokeRgba[3] > 0.001) {
       c2d.save();
       c2d.strokeStyle = strokeCss;
-      c2d.lineWidth = this.lineWidth / Math.max(1e-4, Math.min(sx, sy));
+      c2d.lineWidth = this.strokeWidth / Math.max(1e-4, Math.min(sx, sy));
       c2d.lineCap = "round";
       c2d.lineJoin = "round";
       if (sp < 0.999) {
@@ -290,7 +290,7 @@ export class SvgPath extends Shape {
     if (!this.ensureTexture(ctx, worldScale) || !this.tex) return;
     const { program, vao } = getSvgPathGPU(ctx);
     const gl = ctx.gl;
-    const pad = Math.max(4, this.lineWidth * 2 + 4);
+    const pad = Math.max(4, this.strokeWidth * 2 + 4);
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
@@ -313,7 +313,7 @@ export interface ParseSvgOptions {
   /** Target rendered height in pixels (auto-preserves aspect ratio if omitted). */
   height?: number;
   /** Default stroke width for extracted paths. @default 2.5 */
-  lineWidth?: number;
+  strokeWidth?: number;
   /** Override fill color for all extracted paths. */
   fill?: SolidColorInput;
   /** Override stroke color for all extracted paths. */
@@ -457,8 +457,8 @@ export function parseSvgToGroup(markup: string, options: ParseSvgOptions = {}): 
       const stroke =
         options.stroke ??
         (rawStroke && rawStroke !== "none" && rawStroke !== "currentColor" ? rawStroke : "#f8fafc");
-      const lineWidth =
-        options.lineWidth ?? (Number.isFinite(rawSw) && rawSw > 0 ? rawSw : 2.5);
+      const strokeWidth =
+        options.strokeWidth ?? (Number.isFinite(rawSw) && rawSw > 0 ? rawSw : 2.5);
 
       const id = node.properties?.id !== undefined ? String(node.properties.id) : `svg-path-${idx++}`;
       group.add(
@@ -470,7 +470,7 @@ export function parseSvgToGroup(markup: string, options: ParseSvgOptions = {}): 
           height: targetH,
           fill,
           stroke,
-          lineWidth,
+          strokeWidth,
         }),
       );
       return;

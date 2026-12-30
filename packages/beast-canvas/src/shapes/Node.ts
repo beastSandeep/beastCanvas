@@ -3,7 +3,7 @@ import { createNumberSignal, NumberSignal, SignalProp, Vec3Input } from "../anim
 import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
-import { toVec3, Vec3Like } from "../core/vecLike";
+import { toVec3, Vec2Like, Vec3Like } from "../core/vecLike";
 import { Transform } from "../core/Transform";
 import type { Constraint } from "../procedural/constraints";
 import { EvaluationContext, seededNoise2D } from "../procedural/state";
@@ -14,6 +14,8 @@ export interface NodeOptions {
   /** Optional Motion Canvas-style reference (`createRef<T>()`) populated automatically on construction. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ref?: (value: any) => unknown;
+  /** Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`. */
+  position?: Vec2Like | Vec3Like | (() => Vec2Like | Vec3Like);
   /** World/local X coordinate (px) or reactive getter `() => ...`. @default 0 */
   x?: SignalProp<number>;
   /** World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. @default 0 */
@@ -24,10 +26,10 @@ export interface NodeOptions {
   rotationX?: number;
   /** Rotation around the Y axis in degrees. @default 0 */
   rotationY?: number;
-  /** Rotation around the Z axis in degrees (CCW). @default 0 */
-  rotationZ?: number;
-  /** Shorthand alias for `rotationZ` in degrees. @default 0 */
-  rotation?: number;
+  /** Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. @default 0 */
+  rotationZ?: SignalProp<number>;
+  /** Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. @default 0 */
+  rotation?: SignalProp<number>;
   /** Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. @default 1 */
   scale?: Vec3Like;
   /** Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. @default (0, 0, 0) */
@@ -68,27 +70,36 @@ export class Node extends Transform {
   /** Attached constraints evaluated automatically before rendering. */
   readonly constraints: Constraint[] = [];
 
-  /** Optional reactive getters for position axes (`x: () => ...`) and `opacity`. */
+  /** Optional reactive getters for `position`, axes (`x`/`y`/`z`), `rotationZ`, and `opacity`. */
+  protected reactivePosition: (() => Vec2Like | Vec3Like) | null = null;
   protected reactiveX: (() => number) | null = null;
   protected reactiveY: (() => number) | null = null;
   protected reactiveZ: (() => number) | null = null;
+  protected reactiveRotationZ: (() => number) | null = null;
   protected reactiveOpacity: (() => number) | null = null;
 
   constructor(options: NodeOptions = {}) {
     super();
     this.name = options.name ?? this.constructor.name;
+    this.reactivePosition = typeof options.position === "function" ? options.position : null;
     this.reactiveX = typeof options.x === "function" ? options.x : null;
     this.reactiveY = typeof options.y === "function" ? options.y : null;
     this.reactiveZ = typeof options.z === "function" ? options.z : null;
+    const basePos: [number, number, number] =
+      options.position !== undefined && !this.reactivePosition
+        ? toVec3(options.position as Vec3Like)
+        : [0, 0, 0];
     this.position.set(
-      this.reactiveX ? 0 : typeof options.x === "number" ? options.x : 0,
-      this.reactiveY ? 0 : typeof options.y === "number" ? options.y : 0,
-      this.reactiveZ ? 0 : typeof options.z === "number" ? options.z : 0,
+      this.reactiveX ? 0 : typeof options.x === "number" ? options.x : basePos[0],
+      this.reactiveY ? 0 : typeof options.y === "number" ? options.y : basePos[1],
+      this.reactiveZ ? 0 : typeof options.z === "number" ? options.z : basePos[2],
     );
+    const rotZOpt = options.rotationZ ?? options.rotation;
+    this.reactiveRotationZ = typeof rotZOpt === "function" ? rotZOpt : null;
     this.rotation.set(
       options.rotationX ?? 0,
       options.rotationY ?? 0,
-      options.rotationZ ?? options.rotation ?? 0,
+      this.reactiveRotationZ ? 0 : typeof rotZOpt === "number" ? rotZOpt : 0,
     );
 
     if (options.scale !== undefined) {
@@ -153,9 +164,14 @@ export class Node extends Transform {
 
   /** Evaluates reactive position getters and attached constraints before building this node's world matrix. */
   syncReactiveProps(): void {
+    if (this.reactivePosition) {
+      const [px, py, pz] = toVec3(this.reactivePosition() as Vec3Like);
+      this.position.set(px, py, pz);
+    }
     if (this.reactiveX) this.position.x(this.reactiveX());
     if (this.reactiveY) this.position.y(this.reactiveY());
     if (this.reactiveZ) this.position.z(this.reactiveZ());
+    if (this.reactiveRotationZ) this.rotation.z(this.reactiveRotationZ());
     if (this.reactiveOpacity) this.opacity(this.reactiveOpacity());
     this.evaluateConstraints();
   }

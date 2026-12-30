@@ -218,7 +218,7 @@ export class Triangle extends Shape {
     if (w <= 0 || h <= 0) return;
     const { program, vao } = getTriangleGPU(ctx);
     // Extra padding prevents acute apex stroke corners from clipping
-    const pad = Math.max(this.lineWidth, 0) * 2 + 8;
+    const pad = Math.max(this.strokeWidth, 0) * 2 + 8;
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
@@ -227,7 +227,7 @@ export class Triangle extends Shape {
       uQuadSize: [w + pad, h + pad],
       uSize: [w, h],
       uRadius: this.radius(),
-      uLineWidth: this.lineWidth,
+      uLineWidth: this.strokeWidth,
       uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       ...Color.toFillUniforms(this.fill()),

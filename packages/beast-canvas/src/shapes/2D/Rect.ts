@@ -214,7 +214,7 @@ export class Rect extends Shape {
     const h = this.height();
     if (w <= 0 || h <= 0) return;
     const { program, vao } = getRectGPU(ctx);
-    const pad = Math.max(this.lineWidth, 0) + 4;
+    const pad = Math.max(this.strokeWidth, 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
     const hasSurfaceTex = this.bindSurfaceTexture(ctx, 1);
@@ -224,7 +224,7 @@ export class Rect extends Shape {
       uQuadSize: [w + pad, h + pad],
       uSize: [w, h],
       uRadius: this.radius(),
-      uLineWidth: this.lineWidth,
+      uLineWidth: this.strokeWidth,
       uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uSurfaceTex: 1,
