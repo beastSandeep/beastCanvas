@@ -307,3 +307,36 @@ Purpose: Track all user-side API changes so docs-pug/ can be updated in one batc
     - Playground:
         * Added playground/src/scenes/22-path-showcase.ts.
         * Added playground/src/scenes/23-motion-blur-showcase.ts.
+
+18. CSS FLEXBOX LAYOUT ON GROUP/LAYOUT & ANIMATABLE GROW SIGNAL (2026-12-31)
+    - shapes/flexLayout.ts, shapes/Group.ts, shapes/Layout.ts, shapes/index.ts:
+        * Added pure CSS Flexbox engine (flexLayout.ts) shared by both Group and Layout:
+          direction (row | row-reverse | column | column-reverse), gap (number | [col, row]),
+          padding (CSS shorthand), width/height, justifyContent, alignItems, alignContent,
+          wrap (nowrap | wrap | wrap-reverse), offsetX/offsetY (-1..1 anchors), and
+          callable signal dimension reading (width()/height()/radius()).
+        * Added layout?: boolean toggle directly on Group (Motion Canvas-style
+          `new Group({ layout: true, ... })`) plus getComputedSize() and applyLayout().
+        * Delegated Layout to Group with layout: true by default (preserving gapSignal,
+          gapTo(), insert(), and removeAnimated()).
+        * Fixed single-line nowrap cross-axis sizing to span innerCross so
+          alignItems: "start" | "end" | "stretch" aligns to container edges like CSS Flexbox.
+        * Added recursive nested layout reflow so growing columns resize inner rows live.
+    - shapes/Node.ts:
+        * Added callable grow NumberSignal (grow(), grow(v), yield* grow(v, dur, ease))
+          and CSS margin shorthand (all, [v, h], [t, r, b, l]) for flex items.
+    - Tests & Playground:
+        * Added packages/beast-canvas/tests/layout.test.mjs (5 tests).
+        * Added playground/src/scenes/24-motion-canvas-star.ts.
+        * Added unified playground/src/scenes/25-layout-showcase.ts (justify/align,
+          direction, bento grow grid with nested flex, wrap, insert/removeAnimated, gapTo).
+        * Added callable LayoutSignal<T> on Group/Layout (direction, justifyContent,
+          alignItems, alignContent, wrap) plus Group.animateLayout().
+    - Official Beast Canvas Logo & create-beast-canvas starter:
+        * Added playground/src/scenes/26-beast-canvas-logo.ts (OKLCH axis-driven cube,
+          seamless wrapped ultraviolet-magenta outer flow wires, custom GLSL ES 3.00
+          burning top-Y plasma laser ShaderTexture, 6.5s seamless loop).
+        * Captured real WebGL2 logo.png snapshot and applied across Studio (embedded
+          128×128 PNG), Playground favicon, Docs header/favicon, and create-beast-canvas
+          assets/logo.png.
+        * Updated create-beast-canvas default `starter` template to the logo animation.

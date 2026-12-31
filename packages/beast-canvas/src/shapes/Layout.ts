@@ -1,44 +1,56 @@
 import { clamp01, Easing, EasingFn, lerp } from "../animation/easing";
 import { Signal } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
+import {
+  AlignContent,
+  AlignItems,
+  FlexWrap,
+  GapInput,
+  JustifyContent,
+  LayoutDirection,
+  normalizeGap,
+  SpacingInput,
+} from "./flexLayout";
 import { Group, GroupOptions } from "./Group";
 import { Shape } from "./Shape";
 
-export type LayoutDirection = "row" | "column";
+export type {
+  AlignContent,
+  AlignItems,
+  FlexWrap,
+  GapInput,
+  JustifyContent,
+  LayoutDirection,
+  SpacingInput,
+};
 
-export interface LayoutOptions extends GroupOptions {
-  /** Flex direction (defaults to `"row"`). */
-  direction?: LayoutDirection;
-  /** Gap between adjacent children (defaults to `20`). */
-  gap?: number;
-  /** Inner padding (defaults to `0`). */
-  padding?: number;
+export interface LayoutOptions extends Omit<GroupOptions, "layout"> {
+  /** Always `true` on `Layout` (use `new Group({ layout: true, ... })` to toggle). */
+  layout?: boolean;
 }
 
 /**
- * Motion Canvas-style auto-layout container (`row` or `column`).
- * Automatically arranges child shapes centered around the container origin
- * with animatable `gap`, `insert()`, and `removeAnimated()`.
+ * CSS Flexbox auto-layout container (sugar for `new Group({ layout: true, ... })`).
+ * Adds animatable `gapSignal`, `gapTo()`, `insert()`, and `removeAnimated()`.
  */
 export class Layout extends Group {
-  direction: LayoutDirection;
-  padding: number;
   readonly gapSignal: Signal<number>;
 
   constructor(options: LayoutOptions = {}) {
-    super(options);
-    this.direction = options.direction ?? "row";
-    this.padding = options.padding ?? 0;
-    this.gapSignal = new Signal(options.gap ?? 20);
+    const [colG] = normalizeGap(options.gap ?? 20);
+    super({ ...options, layout: options.layout ?? true });
+    this.gapSignal = new Signal(colG);
   }
 
-  get gap(): number {
+  override get gap(): number {
     return this.gapSignal.get();
   }
 
-  set gap(value: number) {
-    this.gapSignal.set(value);
-    this.applyLayout();
+  override set gap(value: GapInput) {
+    const [colG, rowG] = normalizeGap(value);
+    this.gapSignal.set(colG);
+    this._layoutGap = Array.isArray(value) ? [colG, rowG] : colG;
+    if (this.layout) this.applyLayout();
   }
 
   /** Smoothly tweens `gap` to `target` over `duration` seconds. */
@@ -50,24 +62,15 @@ export class Layout extends Group {
     const from = this.gapSignal.get();
     let elapsed = 0;
     while (elapsed < duration) {
-      this.gapSignal.set(lerp(from, target, ease(clamp01(elapsed / Math.max(1e-6, duration)))));
+      const next = lerp(from, target, ease(clamp01(elapsed / Math.max(1e-6, duration))));
+      this.gapSignal.set(next);
+      this._layoutGap = Array.isArray(this._layoutGap) ? [next, this._layoutGap[1]] : next;
       this.applyLayout();
       elapsed += yield;
     }
     this.gapSignal.set(target);
+    this._layoutGap = Array.isArray(this._layoutGap) ? [target, this._layoutGap[1]] : target;
     this.applyLayout();
-  }
-
-  override add(...shapes: Shape[]): this {
-    super.add(...shapes);
-    this.applyLayout();
-    return this;
-  }
-
-  override remove(shape: Shape): this {
-    super.remove(shape);
-    this.applyLayout();
-    return this;
   }
 
   /** Inserts `shape` at `index` and animates it popping in while siblings reflow. */
@@ -116,38 +119,5 @@ export class Layout extends Group {
       elapsed += yield;
     }
     this.remove(shape);
-  }
-
-  override syncReactiveProps(): void {
-    super.syncReactiveProps();
-    this.applyLayout();
-  }
-
-  applyLayout(): void {
-    const n = this.children.length;
-    if (n === 0) return;
-
-    const gap = this.gapSignal.get();
-    const sizes = this.children.map((ch) => {
-      const rec = ch as unknown as Record<string, unknown>;
-      const w = (typeof rec.width === "number" ? rec.width : typeof rec.radius === "number" ? rec.radius * 2 : 80) * Math.abs(ch.scale.x());
-      const h = (typeof rec.height === "number" ? rec.height : typeof rec.radius === "number" ? rec.radius * 2 : 80) * Math.abs(ch.scale.y());
-      return this.direction === "row" ? w : h;
-    });
-
-    const total = sizes.reduce((sum, s) => sum + s, 0) + gap * Math.max(0, n - 1);
-    let cursor = -total * 0.5;
-
-    for (let i = 0; i < n; i++) {
-      const center = cursor + sizes[i] * 0.5;
-      if (this.direction === "row") {
-        this.children[i].position.x(center);
-        this.children[i].position.y(0);
-      } else {
-        this.children[i].position.x(0);
-        this.children[i].position.y(-center);
-      }
-      cursor += sizes[i] + gap;
-    }
   }
 }

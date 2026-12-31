@@ -13,13 +13,13 @@
   },
   "preview": {
     "fps": 60,
-    "scale": 1
+    "scale": 2
   },
   "rendering": {
     "fps": 60,
     "scale": 1,
     "codec": "av1",
-    "bitrateMbps": 20
+    "bitrateMbps": 30
   },
   "hud": {
     "visible": false,
@@ -38,7 +38,7 @@
     "cullFace": false
   },
   "timeline": {
-    "zoom": 1,
+    "zoom": 0.25,
     "height": 136
   },
   "audio": {},
@@ -89,7 +89,7 @@
     "pause": true
   },
   "scenes": {
-    "motion-blur-showcase": {
+    "beast-canvas-logo": {
       "timeEvents": {}
     }
   }

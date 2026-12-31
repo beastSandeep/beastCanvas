@@ -368,7 +368,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
   if (!document.querySelector('link[rel="icon"]')) {
     const iconLink = document.createElement("link");
     iconLink.rel = "icon";
-    iconLink.type = "image/jpeg";
+    iconLink.type = "image/png";
     iconLink.href = BEAST_LOGO_DATA_URL;
     document.head.appendChild(iconLink);
   }

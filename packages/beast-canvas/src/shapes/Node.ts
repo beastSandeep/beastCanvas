@@ -40,6 +40,10 @@ export interface NodeOptions {
   visible?: SignalProp<boolean>;
   /** Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). @default 0 */
   renderOrder?: number;
+  /** CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. @default 0 */
+  grow?: number;
+  /** CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. @default 0 */
+  margin?: number | readonly [number, number] | readonly [number, number, number, number];
 }
 
 /**
@@ -67,6 +71,10 @@ export class Node extends Transform {
   private _visible: SignalProp<boolean>;
   /** Draw order bias within the transparent pass (lower draws earlier, e.g. `-1` for floors). */
   renderOrder: number;
+  /** Animatable CSS `flex-grow` signal (`grow()`, `grow(v)`, `yield* grow(v, dur, ease)`). */
+  readonly grow: NumberSignal<this>;
+  /** CSS margin shorthand inside flex layouts (`all`, `[v, h]`, or `[top, right, bottom, left]`). */
+  margin: number | readonly [number, number] | readonly [number, number, number, number];
   /** Attached constraints evaluated automatically before rendering. */
   readonly constraints: Constraint[] = [];
 
@@ -115,6 +123,11 @@ export class Node extends Transform {
       this.reactiveOpacity ? 1 : typeof options.opacity === "number" ? options.opacity : 1,
       this,
     );
+    this.grow = createNumberSignal<this>(
+      typeof options.grow === "number" ? options.grow : 0,
+      this,
+    );
+    this.margin = options.margin ?? 0;
     this._visible = options.visible ?? true;
     this.renderOrder = options.renderOrder ?? 0;
 
