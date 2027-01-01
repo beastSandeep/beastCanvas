@@ -125,6 +125,52 @@ export class SvgPath extends Shape {
   private pathLength = 1000;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `SvgPath`.
+   *
+   * **Options**
+   * - `d`: SVG path `d` attribute string (e.g. `"M10 10 L90 90"`).
+   * - `viewBox?`: Source SVG viewBox `[minX, minY, width, height]`. Default: `[0, 0, 100, 100]`
+   * - `width?`: Rendered width in pixels. Default: `160`
+   * - `height?`: Rendered height in pixels. Default: `160`
+   * - `fillOpacity?`: Fill opacity (`0..1`) independent from stroke reveal. Default: `1`
+   * - `strokeProgress?`: Progressive stroke draw (`0..1`). Default: `1`
+   * - `resolution?`: High-DPI rasterization scale. Default: `3`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: SvgPathOptions) {
     super({
       ...options,
@@ -214,11 +260,11 @@ export class SvgPath extends Shape {
     // Scale-aware oversampling (bucketed by 25% steps so small animations don't thrash)
     const targetRes = Math.min(8, Math.max(this.resolution, this.resolution * Math.max(1, worldScale)));
     const bucketRes = Math.ceil(targetRes * 2) / 2;
-    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.strokeWidth}|${fo.toFixed(3)}|${sp.toFixed(3)}|${bucketRes}`;
+    const key = `${this.d}|${this.viewBox.join(",")}|${this.width}x${this.height}|${fillCss}|${strokeCss}|${this.strokeWidth()}|${fo.toFixed(3)}|${sp.toFixed(3)}|${bucketRes}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return true;
     this.lastKey = key;
 
-    const pad = Math.max(4, this.strokeWidth * 2 + 4);
+    const pad = Math.max(4, this.strokeWidth() * 2 + 4);
     const scale = Math.min(bucketRes, 4096 / Math.max(this.width + pad * 2, this.height + pad * 2, 1));
     const pw = Math.max(4, Math.ceil((this.width + pad * 2) * scale));
     const ph = Math.max(4, Math.ceil((this.height + pad * 2) * scale));
@@ -247,10 +293,10 @@ export class SvgPath extends Shape {
       c2d.restore();
     }
     const strokeRgba = Color.toRGBA(this.stroke());
-    if (this.strokeWidth > 0 && sp > 0.002 && strokeRgba[3] > 0.001) {
+    if (this.strokeWidth() > 0 && sp > 0.002 && strokeRgba[3] > 0.001) {
       c2d.save();
       c2d.strokeStyle = strokeCss;
-      c2d.lineWidth = this.strokeWidth / Math.max(1e-4, Math.min(sx, sy));
+      c2d.lineWidth = this.strokeWidth() / Math.max(1e-4, Math.min(sx, sy));
       c2d.lineCap = "round";
       c2d.lineJoin = "round";
       if (sp < 0.999) {
@@ -290,7 +336,7 @@ export class SvgPath extends Shape {
     if (!this.ensureTexture(ctx, worldScale) || !this.tex) return;
     const { program, vao } = getSvgPathGPU(ctx);
     const gl = ctx.gl;
-    const pad = Math.max(4, this.strokeWidth * 2 + 4);
+    const pad = Math.max(4, this.strokeWidth() * 2 + 4);
     this.mvp.set(viewProj).multiply(model);
 
     program.use();

@@ -3056,7 +3056,11 @@ export function createStudio(options: StudioOptions): StudioHandle {
           try {
             exportDirHandle = await pickExportDirectory();
             dirBtn.textContent = `📁 ${exportDirHandle.name}`;
-          } catch {
+          } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") return;
+            renderStatusText = err instanceof Error ? err.message : String(err);
+            statusEl.textContent = renderStatusText;
+            console.error("[beast-canvas] Export folder error:", err);
             return;
           }
         }
@@ -3746,8 +3750,16 @@ export function createStudio(options: StudioOptions): StudioHandle {
     };
 
     const extra = getShapeNumericProps(s);
-    const hasGridProps = typeof rec.cellSize === "number" || typeof rec.majorEvery === "number";
-    const hasSize = typeof rec.size === "number";
+    const readRecNum = (key: string): number =>
+      typeof rec[key] === "function" ? (rec[key] as () => number)() : Number(rec[key]);
+    const writeRecNum = (key: string, val: number): void => {
+      if (typeof rec[key] === "function") (rec[key] as (v: number) => void)(val);
+      else rec[key] = val;
+    };
+    const isNumOrSig = (key: string): boolean =>
+      typeof rec[key] === "number" || typeof rec[key] === "function";
+    const hasGridProps = isNumOrSig("cellSize") || typeof rec.majorEvery === "number";
+    const hasSize = isNumOrSig("size");
     if (
       extra.length > 0 ||
       hasGridProps ||
@@ -3761,9 +3773,9 @@ export function createStudio(options: StudioOptions): StudioHandle {
         drawerBody.appendChild(
           makeNumberRow(
             p.label === "Radius" && s instanceof Rect ? "Corner R" : p.label,
-            () => Number(rec[p.key]),
+            () => readRecNum(p.key),
             (v) => {
-              rec[p.key] = Math.max(0, v);
+              writeRecNum(p.key, Math.max(0, v));
             },
             p.step,
             0,
@@ -3774,19 +3786,19 @@ export function createStudio(options: StudioOptions): StudioHandle {
         drawerBody.appendChild(
           makeNumberRow(
             "Size",
-            () => Number(rec.size),
-            (v) => (rec.size = Math.max(10, v)),
+            () => readRecNum("size"),
+            (v) => writeRecNum("size", Math.max(10, v)),
             10,
             10,
           ),
         );
       }
-      if (typeof rec.cellSize === "number") {
+      if (isNumOrSig("cellSize")) {
         drawerBody.appendChild(
           makeNumberRow(
             "Cell Size",
-            () => Number(rec.cellSize),
-            (v) => (rec.cellSize = Math.max(5, v)),
+            () => readRecNum("cellSize"),
+            (v) => writeRecNum("cellSize", Math.max(5, v)),
             5,
             5,
           ),
@@ -3828,7 +3840,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         vSlider.type = "range";
         vSlider.min = "0";
         vSlider.max = "100";
-        vSlider.value = String(Math.round(s.volume * 100));
+        vSlider.value = String(Math.round(s.volume() * 100));
         vSlider.style.cssText = "width:100%;accent-color:#f472b6;cursor:pointer;";
         vSlider.oninput = () => {
           s.setVolume(Number(vSlider.value) / 100);
@@ -3890,24 +3902,24 @@ export function createStudio(options: StudioOptions): StudioHandle {
           makeLightToggle("Show Bulb", s.showBulb, (v) => (s.showBulb = v)),
           makeNumberRow(
             "Intensity",
-            () => s.intensity,
-            (v) => (s.intensity = Math.max(0, v)),
+            () => s.intensity(),
+            (v) => s.intensity(Math.max(0, v)),
             0.1,
             0,
             5,
           ),
           makeNumberRow(
             "Falloff",
-            () => s.falloff,
-            (v) => (s.falloff = Math.max(0.2, v)),
+            () => s.falloff(),
+            (v) => s.falloff(Math.max(0.2, v)),
             0.1,
             0.2,
             8,
           ),
           makeNumberRow(
             "Cone Deg",
-            () => s.coneAngle,
-            (v) => (s.coneAngle = Math.max(4, Math.min(89, v))),
+            () => s.coneAngle(),
+            (v) => s.coneAngle(Math.max(4, Math.min(89, v))),
             2,
             4,
             89,
@@ -3938,8 +3950,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
           ),
           makeNumberRow(
             "Segments",
-            () => s.segments,
-            (v) => (s.segments = Math.max(4, Math.round(v))),
+            () => s.segments(),
+            (v) => s.segments(Math.max(4, Math.round(v))),
             4,
             4,
             256,
@@ -4007,24 +4019,24 @@ export function createStudio(options: StudioOptions): StudioHandle {
           loadSysBtn,
           makeNumberRow(
             "Font Size",
-            () => s.fontSize,
-            (v) => (s.fontSize = Math.max(8, v)),
+            () => s.fontSize(),
+            (v) => s.fontSize(Math.max(8, v)),
             2,
             8,
             300,
           ),
           makeNumberRow(
             "Line H",
-            () => s.lineHeight,
-            (v) => (s.lineHeight = Math.max(0.6, v)),
+            () => s.lineHeight(),
+            (v) => s.lineHeight(Math.max(0.6, v)),
             0.05,
             0.6,
             4,
           ),
           makeNumberRow(
             "Padding",
-            () => s.padding,
-            (v) => (s.padding = Math.max(0, v)),
+            () => s.padding(),
+            (v) => s.padding(Math.max(0, v)),
             2,
             0,
             120,

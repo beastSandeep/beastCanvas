@@ -8,6 +8,14 @@ export class SymmetryModifier {
   folds: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `SymmetryModifier`.
+   *
+   * **Options**
+   * - `mode?`
+   * - `folds?`
+   * - `enabled?`
+   */
   constructor(options: { mode?: SymmetryAxis; folds?: number; enabled?: boolean } = {}) {
     this.mode = options.mode ?? "radial";
     this.folds = Math.max(2, Math.round(options.folds ?? 6));
@@ -85,6 +93,15 @@ export class FriezeModifier {
   amplitude: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `FriezeModifier`.
+   *
+   * **Options**
+   * - `pattern?`
+   * - `spacing?`
+   * - `amplitude?`
+   * - `enabled?`
+   */
   constructor(options: { pattern?: FriezePattern; spacing?: number; amplitude?: number; enabled?: boolean } = {}) {
     this.pattern = options.pattern ?? "hop";
     this.spacing = options.spacing ?? 70;
@@ -166,6 +183,15 @@ export class RecursiveModifier {
   offsetStep: Partial<Vec3>;
   enabled: boolean;
 
+  /**
+   * Creates a new `RecursiveModifier`.
+   *
+   * **Options**
+   * - `scaleDecay?`
+   * - `rotationStep?`
+   * - `offsetStep?`
+   * - `enabled?`
+   */
   constructor(options: {
     scaleDecay?: number;
     rotationStep?: number;

@@ -66,10 +66,10 @@ export function renderGeneratorTab(ctx: GeneratorTabContext): void {
     if (s.viewMode) props.push(`  viewMode: "${s.viewMode}"`);
     if (s instanceof Light) {
       props.push(`  kind: "${s.kind}"`);
-      props.push(`  intensity: ${s.intensity}`);
-      props.push(`  falloff: ${s.falloff}`);
+      props.push(`  intensity: ${s.intensity()}`);
+      props.push(`  falloff: ${s.falloff()}`);
       if (!s.showGlow) props.push(`  showGlow: false`);
-      if (s.kind === "spot") props.push(`  coneAngle: ${s.coneAngle}`);
+      if (s.kind === "spot") props.push(`  coneAngle: ${s.coneAngle()}`);
     }
     if (s instanceof BezierCurve) {
       props.push(`  p0: [${s.p0[0]}, ${s.p0[1]}]`);

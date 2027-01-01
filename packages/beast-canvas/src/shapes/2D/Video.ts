@@ -1,4 +1,4 @@
-import { SignalProp } from "../../animation/signal";
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { Color } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -193,11 +193,11 @@ export class Video extends Shape {
   playing: boolean;
   loop: boolean;
   muted: boolean;
-  volume: number;
-  playbackRate: number;
+  readonly volume: NumberSignal<this>;
+  readonly playbackRate: NumberSignal<this>;
   offsetSeconds: number;
   startAt: number;
-  pan: number;
+  readonly pan: NumberSignal<this>;
   crossOrigin: string | null;
 
   private activeSrc: VideoSource = null;
@@ -209,6 +209,60 @@ export class Video extends Shape {
   private lastUploadedTime = -1;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Video`.
+   *
+   * **Options**
+   * - `src?`: Video URL, `HTMLVideoElement`, or reactive getter.
+   * - `width?`: Rendered width in pixels (auto-computed from video aspect ratio if omitted).
+   * - `height?`: Rendered height in pixels (auto-computed from video aspect ratio if omitted).
+   * - `radius?`: Corner radius in pixels for SDF rounded clipping. Default: `0`
+   * - `fit?`: Scaling mode inside `[width, height]`. Default: `"contain"`
+   * - `playing?`: Autoplay video on load (browsers allow autoplay when `muted: true`). Default: `true`
+   * - `loop?`: Loop playback continuously. Default: `true`
+   * - `muted?`: Mute audio track. Default: `true`
+   * - `volume?`: Audio volume `[0..1]`. Default: `1`
+   * - `playbackRate?`: Playback speed multiplier. Default: `1`
+   * - `offsetSeconds?`: Horizontal timeline offset in seconds (shifts when the video starts). Default: `0`
+   * - `startAt?`: Trim-in timestamp in seconds (which part of the video file starts playing). Default: `0`
+   * - `pan?`: Stereo audio pan (`-1` = full left, `0` = center, `+1` = full right). Default: `0`
+   * - `time?`: Optional reactive timestamp (seconds) to scrub/sync video playback deterministically.
+   * - `crossOrigin?`: CORS mode used when loading string URLs. Default: `"anonymous"`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: VideoOptions = {}) {
     super(options);
     this._src = options.src ?? null;
@@ -220,11 +274,11 @@ export class Video extends Shape {
     this.playing = options.playing ?? true;
     this.loop = options.loop ?? true;
     this.muted = options.muted ?? true;
-    this.volume = options.volume ?? 1;
-    this.playbackRate = options.playbackRate ?? 1;
+    this.volume = createNumberSignal<this>(options.volume ?? 1, this);
+    this.playbackRate = createNumberSignal<this>(options.playbackRate ?? 1, this);
     this.offsetSeconds = options.offsetSeconds ?? 0;
     this.startAt = Math.max(0, options.startAt ?? 0);
-    this.pan = options.pan ?? 0;
+    this.pan = createNumberSignal<this>(options.pan ?? 0, this);
     this.crossOrigin = options.crossOrigin === undefined ? "anonymous" : options.crossOrigin;
     this.syncSource();
   }
@@ -316,8 +370,8 @@ export class Video extends Shape {
 
   /** Sets video audio volume (`0..1`) and syncs immediately to the underlying element. */
   setVolume(v: number): this {
-    this.volume = Math.max(0, Math.min(1, v));
-    if (this.el) this.el.volume = this.volume;
+    this.volume(Math.max(0, Math.min(1, v)));
+    if (this.el) this.el.volume = this.volume();
     return this;
   }
 
@@ -400,8 +454,8 @@ export class Video extends Shape {
 
     video.loop = this.loop;
     video.muted = this.muted;
-    video.volume = Math.max(0, Math.min(1, this.volume));
-    video.playbackRate = this.playbackRate;
+    video.volume = Math.max(0, Math.min(1, this.volume()));
+    video.playbackRate = this.playbackRate();
     this.el = video;
 
     this.loadPromise = new Promise<void>((resolve) => {
@@ -429,8 +483,8 @@ export class Video extends Shape {
     if (!v) return;
     const localTime = timelineSeconds - this.offsetSeconds;
     v.muted = this.muted;
-    v.volume = Math.max(0, Math.min(1, this.volume));
-    v.playbackRate = this.playbackRate;
+    v.volume = Math.max(0, Math.min(1, this.volume()));
+    v.playbackRate = this.playbackRate();
 
     if (localTime < 0 || (this.duration > 0 && this.startAt + localTime > this.duration && !this.loop)) {
       if (!v.paused) v.pause();
@@ -457,8 +511,8 @@ export class Video extends Shape {
     if (!v) return;
     v.loop = this.loop;
     v.muted = this.muted;
-    v.volume = Math.max(0, Math.min(1, this.volume));
-    v.playbackRate = this.playbackRate;
+    v.volume = Math.max(0, Math.min(1, this.volume()));
+    v.playbackRate = this.playbackRate();
 
     if (this._time !== null) {
       const target = typeof this._time === "function" ? this._time() : this._time;
@@ -507,14 +561,14 @@ export class Video extends Shape {
     worldOpacity = this.opacity(),
   ): void {
     const hasTex = this.ensureTexture(ctx);
-    if (!hasTex && this.strokeWidth <= 0) return;
+    if (!hasTex && this.strokeWidth() <= 0) return;
     const w = this.width;
     const h = this.height;
     const mw = this.el?.videoWidth || w;
     const mh = this.el?.videoHeight || h;
     const { program, vao } = getVideoGPU(ctx);
     const gl = ctx.gl;
-    const pad = Math.max(this.strokeWidth, 0) + 4;
+    const pad = Math.max(this.strokeWidth(), 0) + 4;
     this.mvp.set(viewProj).multiply(model);
 
     program.use();
@@ -526,7 +580,7 @@ export class Video extends Shape {
       uSize: [w, h],
       uUVScale: computeUVScale(w, h, mw, mh, this.fit),
       uRadius: this.radius,
-      uLineWidth: this.strokeWidth,
+      uLineWidth: this.strokeWidth(),
       uStroke: Color.toRGBA(this.stroke()),
       uOpacity: worldOpacity,
       uTex: 0,

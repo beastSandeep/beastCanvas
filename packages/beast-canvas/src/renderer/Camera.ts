@@ -1,5 +1,6 @@
 import { Easing, EasingFn } from "../animation/easing";
 import { EasingInput, Interpolation } from "../animation/Interpolation";
+import { createNumberSignal, NumberSignal } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
@@ -47,15 +48,15 @@ export interface CameraOptions {
 export class Camera extends Transform {
   projection: ProjectionMode;
 
-  // Perspective parameters
-  fov: number;
-  near: number;
-  far: number;
+  // Perspective parameters (callable signals)
+  readonly fov: NumberSignal<this>;
+  readonly near: NumberSignal<this>;
+  readonly far: NumberSignal<this>;
 
-  // Orthographic parameters
-  zoom: number;
-  orthoNear: number;
-  orthoFar: number;
+  // Orthographic parameters (callable signals)
+  readonly zoom: NumberSignal<this>;
+  readonly orthoNear: NumberSignal<this>;
+  readonly orthoFar: NumberSignal<this>;
 
   target: Vector3 | null;
   up: Vector3 = new Vector3(0, 1, 0);
@@ -65,15 +66,36 @@ export class Camera extends Transform {
   private viewMatrix = new Matrix4();
   private viewProjMatrix = new Matrix4();
 
+  /**
+   * Creates a new `Camera`.
+   *
+   * **Options**
+   * - `projection?`
+   * - `x?`
+   * - `y?`
+   * - `z?`
+   * - `rotationX?`
+   * - `rotationY?`
+   * - `rotationZ?`
+   * - `pivot?`
+   * - `fov?`
+   * - `near?`
+   * - `far?`
+   * - `zoom?`
+   * - `orthoNear?`
+   * - `orthoFar?`
+   * - `target?`
+   * - `depthOfField?`: Optional cinematic depth-of-field settings.
+   */
   constructor(options: CameraOptions = {}) {
     super();
     this.projection = options.projection ?? "perspective";
-    this.fov = options.fov ?? 45;
-    this.near = options.near ?? 0.1;
-    this.far = options.far ?? 5000;
-    this.zoom = options.zoom ?? 1;
-    this.orthoNear = options.orthoNear ?? -5000;
-    this.orthoFar = options.orthoFar ?? 5000;
+    this.fov = createNumberSignal<this>(options.fov ?? 45, this);
+    this.near = createNumberSignal<this>(options.near ?? 0.1, this);
+    this.far = createNumberSignal<this>(options.far ?? 5000, this);
+    this.zoom = createNumberSignal<this>(options.zoom ?? 1, this);
+    this.orthoNear = createNumberSignal<this>(options.orthoNear ?? -5000, this);
+    this.orthoFar = createNumberSignal<this>(options.orthoFar ?? 5000, this);
 
     this.position.set(options.x ?? 0, options.y ?? 0, options.z ?? 724.264);
     this.rotation.set(
@@ -134,7 +156,7 @@ export class Camera extends Transform {
    * Formula: `z = (viewportHeight / 2) / tan(fov / 2)`.
    */
   fitViewportHeight(viewportHeight: number): this {
-    const halfFovRad = ((this.fov * Math.PI) / 180) * 0.5;
+    const halfFovRad = ((this.fov() * Math.PI) / 180) * 0.5;
     this.position.z((viewportHeight * 0.5) / Math.tan(halfFovRad));
     return this;
   }
@@ -143,31 +165,6 @@ export class Camera extends Transform {
   lookAt(x: number, y: number, z: number): this {
     this.target = new Vector3(x, y, z);
     return this;
-  }
-
-  /** Smoothly tweens camera position `(x, y, z)` over `duration` seconds. */
-  *moveTo(
-    x: number,
-    y: number,
-    z = this.position.z(),
-    duration = 0.8,
-    ease: EasingInput = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    const sx = this.position.x();
-    const sy = this.position.y();
-    const sz = this.position.z();
-    const fn = Interpolation.getEasing(ease);
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = fn(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
-      this.position.set(
-        Interpolation.lerp(sx, x, p),
-        Interpolation.lerp(sy, y, p),
-        Interpolation.lerp(sz, z, p),
-      );
-      elapsed += yield;
-    }
-    this.position.set(x, y, z);
   }
 
   /**
@@ -181,19 +178,19 @@ export class Camera extends Transform {
     ease: EasingInput = Easing.easeInOutCubic,
   ): ThreadGenerator {
     const isOrtho = this.projection === "orthographic";
-    const from = isOrtho ? Math.max(0.01, this.zoom) : Math.max(10, this.fov);
+    const from = isOrtho ? Math.max(0.01, this.zoom()) : Math.max(10, this.fov());
     const target = isOrtho ? Math.max(0.01, value) : Math.max(10, Math.min(140, value));
     const fn = Interpolation.getEasing(ease);
     let elapsed = 0;
     while (elapsed < duration) {
       const p = fn(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
       const next = Interpolation.logLerp(from, target, p);
-      if (isOrtho) this.zoom = Math.max(0.01, next);
-      else this.fov = Math.max(10, Math.min(140, next));
+      if (isOrtho) this.zoom(Math.max(0.01, next));
+      else this.fov(Math.max(10, Math.min(140, next)));
       elapsed += yield;
     }
-    if (isOrtho) this.zoom = target;
-    else this.fov = target;
+    if (isOrtho) this.zoom(target);
+    else this.fov(target);
   }
 
   /**
@@ -206,33 +203,8 @@ export class Camera extends Transform {
     ease: EasingInput = Easing.easeInOutCubic,
   ): ThreadGenerator {
     const safeFactor = Math.max(1e-4, factor);
-    const target = this.projection === "orthographic" ? this.zoom * safeFactor : this.fov / safeFactor;
+    const target = this.projection === "orthographic" ? this.zoom() * safeFactor : this.fov() / safeFactor;
     yield* this.zoomTo(target, duration, ease);
-  }
-
-  /** Smoothly transitions the camera's lookAt target to `(x, y, z)`. */
-  *lookAtTo(
-    x: number,
-    y: number,
-    z = 0,
-    duration = 0.8,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    const sx = this.target ? this.target.x() : this.position.x();
-    const sy = this.target ? this.target.y() : this.position.y();
-    const sz = this.target ? this.target.z() : 0;
-    this.target = new Vector3(sx, sy, sz);
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(Interpolation.clamp01(elapsed / Math.max(1e-6, duration)));
-      this.target.set(
-        Interpolation.lerp(sx, x, p),
-        Interpolation.lerp(sy, y, p),
-        Interpolation.lerp(sz, z, p),
-      );
-      elapsed += yield;
-    }
-    this.target.set(x, y, z);
   }
 
   /** Applies a damped cinematic camera shake around the current position. */
@@ -265,8 +237,8 @@ export class Camera extends Transform {
     const srx = this.rotation.x();
     const sry = this.rotation.y();
     const srz = this.rotation.z();
-    const szoom = this.zoom;
-    const sfov = this.fov;
+    const szoom = this.zoom();
+    const sfov = this.fov();
     this.target = null;
 
     let elapsed = 0;
@@ -282,14 +254,14 @@ export class Camera extends Transform {
         Interpolation.lerp(sry, 0, p),
         Interpolation.lerp(srz, 0, p),
       );
-      this.zoom = Interpolation.logLerp(szoom, 1, p);
-      this.fov = Interpolation.logLerp(sfov, 45, p);
+      this.zoom(Interpolation.logLerp(szoom, 1, p));
+      this.fov(Interpolation.logLerp(sfov, 45, p));
       elapsed += yield;
     }
     this.position.set(0, 0, targetZ);
     this.rotation.set(0, 0, 0);
-    this.zoom = 1;
-    this.fov = 45;
+    this.zoom(1);
+    this.fov(45);
   }
 
   /**
@@ -405,7 +377,7 @@ export class Camera extends Transform {
 
   getProjectionMatrix(viewportWidth: number, viewportHeight: number): Matrix4 {
     if (this.projection === "orthographic") {
-      const z = Math.max(this.zoom, 0.0001);
+      const z = Math.max(this.zoom(), 0.0001);
       const halfW = (viewportWidth * 0.5) / z;
       const halfH = (viewportHeight * 0.5) / z;
       return this.projectionMatrix.setOrtho(
@@ -413,13 +385,13 @@ export class Camera extends Transform {
         halfW,
         -halfH,
         halfH,
-        this.orthoNear,
-        this.orthoFar,
+        this.orthoNear(),
+        this.orthoFar(),
       );
     }
 
     const aspect = viewportWidth / Math.max(viewportHeight, 1);
-    return this.projectionMatrix.setPerspective(this.fov, aspect, this.near, this.far);
+    return this.projectionMatrix.setPerspective(this.fov(), aspect, this.near(), this.far());
   }
 
   getViewMatrix(): Matrix4 {

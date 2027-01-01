@@ -29,6 +29,16 @@ export class SoftBody {
   gravityY = -280;
   floorY = -260;
 
+  /**
+   * Creates a new `SoftBody`.
+   *
+   * **Options**
+   * - `segments?`: Number of ring vertices. Default: `18`
+   * - `radius?`: Rest radius of the soft body ring. Default: `80`
+   * - `iterations?`: Edge spring stiffness iterations per step. Default: `5`
+   * - `damping?`: Velocity damping (`0.95..0.999`). Default: `0.985`
+   * - `pressure?`: Internal pressure pushing outward. Default: `0.35`
+   */
   constructor(options: SoftBodyOptions = {}) {
     const n = Math.max(6, Math.round(options.segments ?? 18));
     this.radius = options.radius ?? 80;

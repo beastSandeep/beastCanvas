@@ -676,6 +676,15 @@ export class LinearGradient extends Gradient {
   readonly from: Vec2;
   readonly to: Vec2;
 
+  /**
+   * Creates a new `LinearGradient`.
+   *
+   * **Options**
+   * - `from?`: Start point in normalized shape space `[-0.5 .. 0.5]` (ignored when `angle` is set).
+   * - `to?`: End point in normalized shape space `[-0.5 .. 0.5]` (ignored when `angle` is set).
+   * - `angle?`: Gradient direction in degrees (`0` = left-to-right, `90` = bottom-to-top).
+   * - `stops`
+   */
   constructor(options: LinearGradientOptions) {
     super(options.stops);
     if (options.angle !== undefined) {
@@ -715,6 +724,14 @@ export class RadialGradient extends Gradient {
   readonly center: Vec2;
   readonly radius: number;
 
+  /**
+   * Creates a new `RadialGradient`.
+   *
+   * **Options**
+   * - `center?`: Center in normalized shape space `[-0.5 .. 0.5]`.
+   * - `radius?`: Radius in normalized shape space (`0.5` reaches the shape edge).
+   * - `stops`
+   */
   constructor(options: RadialGradientOptions) {
     super(options.stops);
     this.center = options.center ?? [0, 0];

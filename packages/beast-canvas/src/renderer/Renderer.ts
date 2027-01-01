@@ -99,6 +99,17 @@ export class Renderer {
   private domMaskTextures = new WeakMap<object, Texture2D>();
   private prevScreenPos = new WeakMap<Shape, { u: number; v: number; t: number; vx: number; vy: number }>();
 
+  /**
+   * Creates a new `Renderer`.
+   *
+   * **Options**
+   * - `debug?`: Pass `true` to enable built-in debugging, or supply a configured `Debug` instance.
+   * - `showDebugOverlay?`: Show an on-screen error banner when `debug` is enabled and a draw fails.
+   * - `msaaSamples?`: Offscreen MSAA Framebuffer sample count (`0` = direct screen render, `2`/`4`/`8` = MSAA FBO). Automatically clamped to the GPU's `gl.MAX_SAMPLES`.
+   * - `depthTest?`: Enable `gl.DEPTH_TEST` (defaults to `true`).
+   * - `alphaBlend?`: Enable `gl.BLEND` alpha blending (defaults to `true`).
+   * - `cullFace?`: Enable `gl.CULL_FACE` backface culling (defaults to `false`).
+   */
   constructor(
     private ctx: GLContext,
     options: RendererOptions = {},
@@ -201,9 +212,11 @@ export class Renderer {
 
     const outW = this.ctx.pixelWidth;
     const outH = this.ctx.pixelHeight;
-    const ss = this.supersample > 1 ? 2 : 1;
-    const pw = ss > 1 ? Math.min(4096, outW * ss) : outW;
-    const ph = ss > 1 ? Math.min(4096, outH * ss) : outH;
+    // Uniform supersample scale capped cleanly to 4096px so aspect ratio is never distorted
+    const maxDim = Math.max(1, outW, outH);
+    const ss = this.supersample > 1 ? Math.min(2, 4096 / maxDim) : 1;
+    const pw = Math.round(outW * ss);
+    const ph = Math.round(outH * ss);
     const useEffects = (this.effectsEnabled && this.effects.hasActiveEffects()) || this.fxaa;
     const needsResolveFbo = useEffects || this._msaaSamples > 0 || ss > 1;
 
@@ -351,10 +364,10 @@ export class Renderer {
         this.lightColors[lightCount * 3] = c[0];
         this.lightColors[lightCount * 3 + 1] = c[1];
         this.lightColors[lightCount * 3 + 2] = c[2];
-        this.lightIntensities[lightCount] = item.shape.intensity * item.worldOpacity;
-        this.lightRadii[lightCount] = item.shape.radius;
-        this.lightConeCos[lightCount] = Math.cos((Math.max(4, Math.min(89, item.shape.coneAngle)) * Math.PI) / 180);
-        this.lightConeSoft[lightCount] = item.shape.coneSoftness;
+        this.lightIntensities[lightCount] = item.shape.intensity() * item.worldOpacity;
+        this.lightRadii[lightCount] = item.shape.radius();
+        this.lightConeCos[lightCount] = Math.cos((Math.max(4, Math.min(89, item.shape.coneAngle())) * Math.PI) / 180);
+        this.lightConeSoft[lightCount] = item.shape.coneSoftness();
         if (
           !shadowLight &&
           this.showShadows &&
@@ -381,9 +394,9 @@ export class Renderer {
         shadowLight.shape.kind === "directional" ? "directional" : "spot",
         shadowLight.pos,
         shadowLight.dir,
-        shadowLight.shape.coneAngle,
-        shadowLight.shape.radius,
-        shadowLight.shape.shadowBias,
+        shadowLight.shape.coneAngle(),
+        shadowLight.shape.radius(),
+        shadowLight.shape.shadowBias(),
       );
       const depthProg = this.shadowMap.begin();
       if (depthProg) {

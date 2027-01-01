@@ -50,6 +50,21 @@ export class FlockingSystem {
   private readonly spread: number;
   private readonly count: number;
 
+  /**
+   * Creates a new `FlockingSystem`.
+   *
+   * **Options**
+   * - `count?`: Number of boids in the flock/swarm. Default: `80`
+   * - `spread?`: Initial spawn spread radius. Default: `260`
+   * - `perceptionRadius?`: Perception neighborhood radius. Default: `95`
+   * - `separationRadius?`: Minimum desired distance for separation. Default: `34`
+   * - `separationWeight?`: Separation steering weight. Default: `1.5`
+   * - `alignmentWeight?`: Alignment steering weight. Default: `1.0`
+   * - `cohesionWeight?`: Cohesion steering weight. Default: `0.9`
+   * - `targetWeight?`: Optional target seek weight (`0` = free flocking). Default: `0.35`
+   * - `maxSpeed?`: Maximum boid speed. Default: `220`
+   * - `seed?`: Deterministic PRNG seed. Default: `1337`
+   */
   constructor(options: FlockingOptions = {}) {
     this.count = Math.max(2, Math.round(options.count ?? 80));
     this.spread = options.spread ?? 260;

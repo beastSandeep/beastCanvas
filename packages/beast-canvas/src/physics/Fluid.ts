@@ -35,6 +35,18 @@ export class FluidSim2D {
   bounds: [number, number];
   gravityY = -360;
 
+  /**
+   * Creates a new `FluidSim2D`.
+   *
+   * **Options**
+   * - `count?`: Number of fluid particles. Default: `120`
+   * - `smoothingRadius?`: Kernel smoothing radius. Default: `34`
+   * - `restDensity?`: Rest density target. Default: `2.2`
+   * - `stiffness?`: Pressure stiffness constant. Default: `180`
+   * - `viscosity?`: Viscosity damping. Default: `0.14`
+   * - `bounds?`: Half bounds `[halfW, halfH]`. Default: `[300, 220]`
+   * - `seed?`: Deterministic seed. Default: `1337`
+   */
   constructor(options: FluidSim2DOptions = {}) {
     const count = Math.max(4, Math.round(options.count ?? 120));
     this.smoothingRadius = options.smoothingRadius ?? 34;

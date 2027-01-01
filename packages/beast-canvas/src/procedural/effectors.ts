@@ -26,6 +26,19 @@ export interface AttractorOptions extends BaseEffectorOptions {
 }
 
 export class Attractor extends Effect {
+  /**
+   * Creates a new `Attractor`.
+   *
+   * **Options**
+   * - `target`
+   * - `amount?`: Maximum pull distance in world units. Default: `120`
+   * - `minDistance?`: Soft collision shell preventing items from clipping inside the target. Default: `0`
+   * - `is3D?`: Pull in 3D `(x, y, z)` instead of planar `(x, y)`. Default: `false`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: AttractorOptions) {
     const amount = options.amount ?? 120;
     const minDist = options.minDistance ?? 0;
@@ -63,6 +76,20 @@ export interface RepulsorOptions extends BaseEffectorOptions {
 }
 
 export class Repulsor extends Effect {
+  /**
+   * Creates a new `Repulsor`.
+   *
+   * **Options**
+   * - `target`
+   * - `amount?`: Push distance in world units. Default: `120`
+   * - `damping?`: Soft denominator damping to prevent jitter right at the center. Default: `36`
+   * - `clearance?`: Minimum exclusion radius around target. Default: `0`
+   * - `is3D?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: RepulsorOptions) {
     const amount = options.amount ?? 120;
     const damping = options.damping ?? 36;
@@ -100,6 +127,22 @@ export interface ProximityEffectorOptions extends BaseEffectorOptions {
 }
 
 export class ProximityEffector extends Effect {
+  /**
+   * Creates a new `ProximityEffector`.
+   *
+   * **Options**
+   * - `targets`
+   * - `radius?`
+   * - `scale?`
+   * - `rotation?`
+   * - `color?`
+   * - `opacity?`
+   * - `is3D?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: ProximityEffectorOptions) {
     const radius = Math.max(1e-4, options.radius ?? 220);
     const targetColor = options.color ? Color.toRGBA(options.color) : null;
@@ -143,6 +186,17 @@ export class ProximityEffector extends Effect {
 
 // 4. PushEffector
 export class PushEffector extends Effect {
+  /**
+   * Creates a new `PushEffector`.
+   *
+   * **Options**
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   * - `direction?`
+   * - `distance?`
+   */
   constructor(options: BaseEffectorOptions & { direction?: Partial<Vec3>; distance?: number }) {
     const dx = options.direction?.x ?? 0;
     const dy = options.direction?.y ?? 1;
@@ -162,6 +216,18 @@ export class PushEffector extends Effect {
 
 // 5. PullEffector
 export class PullEffector extends Effect {
+  /**
+   * Creates a new `PullEffector`.
+   *
+   * **Options**
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   * - `point?`
+   * - `factor?`
+   * - `is3D?`
+   */
   constructor(options: BaseEffectorOptions & { point?: Partial<Vec3>; factor?: number; is3D?: boolean }) {
     const px = options.point?.x ?? 0;
     const py = options.point?.y ?? 0;
@@ -182,6 +248,16 @@ export class PullEffector extends Effect {
 
 // 6. ScaleEffector
 export class ScaleEffector extends Effect {
+  /**
+   * Creates a new `ScaleEffector`.
+   *
+   * **Options**
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   * - `scale`
+   */
   constructor(options: BaseEffectorOptions & { scale: number | Partial<Vec3> }) {
     super({ ...options, scale: options.scale });
   }
@@ -189,6 +265,16 @@ export class ScaleEffector extends Effect {
 
 // 7. RotationEffector
 export class RotationEffector extends Effect {
+  /**
+   * Creates a new `RotationEffector`.
+   *
+   * **Options**
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   * - `rotation`
+   */
   constructor(options: BaseEffectorOptions & { rotation: number | Partial<Vec3> }) {
     super({ ...options, rotation: options.rotation });
   }
@@ -201,6 +287,16 @@ export interface ColorEffectorOptions extends BaseEffectorOptions {
 }
 
 export class ColorEffector extends Effect {
+  /**
+   * Creates a new `ColorEffector`.
+   *
+   * **Options**
+   * - `stops`: Gradient color stops blended across field strength `0..1`.
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: ColorEffectorOptions) {
     const rgbaStops: ColorTuple[] = options.stops.map((s) => [...Color.toRGBA(s)]);
     super({
@@ -239,6 +335,20 @@ export interface RandomEffectorOptions extends BaseEffectorOptions {
 }
 
 export class RandomEffector extends Effect {
+  /**
+   * Creates a new `RandomEffector`.
+   *
+   * **Options**
+   * - `seed?`
+   * - `position?`
+   * - `rotation?`
+   * - `scale?`
+   * - `opacity?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: RandomEffectorOptions = {}) {
     const seed = options.seed ?? 1337;
     const rngCheck = createSeededRandom(seed);
@@ -279,6 +389,22 @@ export class RandomEffector extends Effect {
 
 // 10. PlainEffector (classic Cinema 4D uniform transform/color effector)
 export class PlainEffector extends Effect {
+  /**
+   * Creates a new `PlainEffector`.
+   *
+   * **Inherited from `EffectOptions`**
+   * - `field?`: Optional field controlling per-item influence `[0..1]`. When omitted, full strength `1` is used.
+   * - `strength?`: Global effect multiplier. Default: `1`
+   * - `blend?`: Blending mode applied when combining with previous effects. Default: `"replace"`
+   * - `blendFn?`: Optional custom blend function when `blend === "custom"`.
+   * - `enabled?`: Whether this effect is active. Default: `true`
+   * - `position?`
+   * - `rotation?`
+   * - `scale?`
+   * - `color?`
+   * - `opacity?`
+   * - `apply?`: Custom per-item effect callback receiving evaluated `item`, field `strength`, and `context`.
+   */
   constructor(options: EffectOptions = {}) {
     super(options);
   }
@@ -296,6 +422,19 @@ export interface DelayEffectorOptions extends BaseEffectorOptions {
 }
 
 export class DelayEffector extends Effect {
+  /**
+   * Creates a new `DelayEffector`.
+   *
+   * **Options**
+   * - `delay?`: Time lag in seconds per unit normalized index. Default: `0.35`
+   * - `callback?`: Target vertical offset or custom response callback.
+   * - `amplitude?`: Simple vertical oscillation amplitude when `callback` is omitted. Default: `40`
+   * - `frequency?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: DelayEffectorOptions = {}) {
     const delay = options.delay ?? 0.35;
     const amp = options.amplitude ?? 40;
@@ -325,6 +464,20 @@ export interface StepEffectorOptions extends BaseEffectorOptions {
 }
 
 export class StepEffector extends Effect {
+  /**
+   * Creates a new `StepEffector`.
+   *
+   * **Options**
+   * - `falloff?`
+   * - `scale?`
+   * - `rotation?`
+   * - `position?`
+   * - `opacity?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: StepEffectorOptions = {}) {
     const curve = resolveFalloff(options.falloff ?? "linear");
     super({
@@ -364,6 +517,20 @@ export interface ShaderEffectorOptions extends BaseEffectorOptions {
 }
 
 export class ShaderEffector extends Effect {
+  /**
+   * Creates a new `ShaderEffector`.
+   *
+   * **Options**
+   * - `shader`
+   * - `scale?`
+   * - `rotation?`
+   * - `position?`
+   * - `opacity?`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: ShaderEffectorOptions) {
     super({
       ...options,
@@ -385,6 +552,17 @@ export interface InheritanceEffectorOptions extends BaseEffectorOptions {
 
 export class InheritanceEffector extends Effect {
   morph: number;
+  /**
+   * Creates a new `InheritanceEffector`.
+   *
+   * **Options**
+   * - `target`
+   * - `morph?`: Morph blend factor (`0` = source, `1` = target). Default: `1`
+   * - `field?`
+   * - `strength?`
+   * - `blend?`
+   * - `enabled?`
+   */
   constructor(options: InheritanceEffectorOptions) {
     const selfMorph = options.morph ?? 1;
     super({

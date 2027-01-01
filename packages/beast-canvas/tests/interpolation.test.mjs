@@ -66,17 +66,17 @@ test("Interpolation custom easing registry & combinators", () => {
 test("Camera.zoomTo and Camera.zoomBy use logarithmic interpolation", () => {
   const cam = new Camera();
   cam.projection = "orthographic";
-  cam.zoom = 1;
+  cam.zoom(1);
   const gen = cam.zoomTo(16, 1.0, Easing.linear);
   gen.next();
   gen.next(0.5);
   // Geometric midpoint between 1 and 16 is 4 (NOT linear 8.5!)
-  approx(cam.zoom, 4, 0.05);
+  approx(cam.zoom(), 4, 0.05);
   runGen(gen, 0.1);
-  approx(cam.zoom, 16);
+  approx(cam.zoom(), 16);
 
   runGen(cam.zoomBy(0.25, 0.5, Easing.linear), 0.1);
-  approx(cam.zoom, 4);
+  approx(cam.zoom(), 4);
 });
 
 test("vec2Like, vec3Like, vec4Like normalize scalars, tuples, and objects", () => {

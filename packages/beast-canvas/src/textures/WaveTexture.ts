@@ -144,6 +144,33 @@ export class WaveTexture extends ProceduralTexture {
   private _colorA: SolidColorInput | null;
   private _colorB: SolidColorInput | null;
 
+  /**
+   * Creates a new `WaveTexture`.
+   *
+   * **Options**
+   * - `type?`: Wave layout (`"bands"` or `"rings"`). Default: `"bands"`
+   * - `profile?`: Wave profile (`"sin"`, `"saw"`, or `"triangle"`). Default: `"sin"`
+   * - `direction?`: Direction for `"bands"` mode (`"x"`, `"y"`, or `"diagonal"`). Default: `"x"`
+   * - `distortion?`: Noise distortion amount (matches Blender's Distortion slider). Default: `0`
+   * - `detail?`: Distortion detail octaves (`1..6`). Default: `2`
+   * - `phaseOffset?`: Phase offset in radians. Default: `0`
+   * - `colorA?`: Optional tint for low values (`0`).
+   * - `colorB?`: Optional tint for high values (`1`).
+   *
+   * **Inherited from `BaseProceduralTextureOptions`**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: WaveTextureOptions = {}) {
     super(options);
     this._type = options.type ?? "bands";

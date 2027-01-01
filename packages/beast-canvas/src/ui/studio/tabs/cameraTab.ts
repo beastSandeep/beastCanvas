@@ -30,8 +30,8 @@ export function renderCameraTab({
   drawerTitle.textContent = "Camera";
   drawerSub.textContent =
     camera.projection === "perspective"
-      ? `${camera.fov.toFixed(0)}° FOV`
-      : `${camera.zoom.toFixed(2)}× Ortho`;
+      ? `${camera.fov().toFixed(0)}° FOV`
+      : `${camera.zoom().toFixed(2)}× Ortho`;
 
   const makeSection = makeCardSection;
 
@@ -108,8 +108,8 @@ export function renderCameraTab({
     }
     drawerSub.textContent =
       camera.projection === "perspective"
-        ? `${camera.fov.toFixed(0)}° FOV`
-        : `${camera.zoom.toFixed(2)}× Ortho`;
+        ? `${camera.fov().toFixed(0)}° FOV`
+        : `${camera.zoom().toFixed(2)}× Ortho`;
   };
   for (const mode of ["perspective", "orthographic"] as const) {
     const b = document.createElement("button");
@@ -169,7 +169,7 @@ export function renderCameraTab({
   const fovVal = document.createElement("span");
   fovVal.style.cssText =
     "font-size:11px;font-family:'JetBrains Mono',monospace;color:#38bdf8;font-weight:700;";
-  fovVal.textContent = `${camera.fov.toFixed(0)}°`;
+  fovVal.textContent = `${camera.fov().toFixed(0)}°`;
   fovRow.append(fovLbl, fovVal);
 
   const fovSlider = document.createElement("input");
@@ -177,20 +177,20 @@ export function renderCameraTab({
   fovSlider.min = "15";
   fovSlider.max = "120";
   fovSlider.step = "1";
-  fovSlider.value = String(camera.fov);
+  fovSlider.value = String(camera.fov());
   fovSlider.style.cssText =
     "width:100%;accent-color:#38bdf8;margin-bottom:10px;cursor:pointer;";
   fovSlider.oninput = () => {
     snapshotCamIfNeeded();
-    camera.fov = Number(fovSlider.value);
-    fovVal.textContent = `${camera.fov.toFixed(0)}°`;
-    drawerSub.textContent = `${camera.fov.toFixed(0)}° FOV`;
+    camera.fov(Number(fovSlider.value));
+    fovVal.textContent = `${camera.fov().toFixed(0)}°`;
+    drawerSub.textContent = `${camera.fov().toFixed(0)}° FOV`;
     renderCurrent();
     syncBezierHandles();
   };
   addValueUpdater(() => {
-    fovSlider.value = String(camera.fov);
-    fovVal.textContent = `${camera.fov.toFixed(0)}°`;
+    fovSlider.value = String(camera.fov());
+    fovVal.textContent = `${camera.fov().toFixed(0)}°`;
   });
 
   const clipGrid = document.createElement("div");
@@ -231,27 +231,27 @@ export function renderCameraTab({
   clipGrid.append(
     makeMini(
       "Zoom",
-      () => camera.zoom,
+      () => camera.zoom(),
       (v) => {
-        camera.zoom = Math.max(0.05, v);
+        camera.zoom(Math.max(0.05, v));
       },
       0.05,
       2,
     ),
     makeMini(
       "Near",
-      () => camera.near,
+      () => camera.near(),
       (v) => {
-        camera.near = Math.max(0.01, v);
+        camera.near(Math.max(0.01, v));
       },
       0.5,
       1,
     ),
     makeMini(
       "Far",
-      () => camera.far,
+      () => camera.far(),
       (v) => {
-        camera.far = Math.max(10, v);
+        camera.far(Math.max(10, v));
       },
       100,
       0,
@@ -318,7 +318,7 @@ export function renderCameraTab({
         ? `scene.camera.lookAt(${camera.target.x().toFixed(1)}, ${camera.target.y().toFixed(1)}, ${camera.target.z().toFixed(1)});`
         : `scene.camera.rotation.set(${camera.rotation.x().toFixed(1)}, ${camera.rotation.y().toFixed(1)}, ${camera.rotation.z().toFixed(1)});`,
     ];
-    if (camera.fov !== 45) lines.push(`scene.camera.fov = ${camera.fov.toFixed(1)};`);
+    if (camera.fov() !== 45) lines.push(`scene.camera.fov(${camera.fov().toFixed(1)});`);
     void navigator.clipboard?.writeText(lines.join("\n"));
     copyBtn.textContent = "Copied!";
     setTimeout(() => {

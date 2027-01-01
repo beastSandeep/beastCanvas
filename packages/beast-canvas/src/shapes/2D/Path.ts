@@ -544,6 +544,64 @@ export class Path extends Shape {
   private _mvp = new Matrix4();
   private _cursor: Pt = [0, 0];
 
+  /**
+   * Creates a new `Path`.
+   *
+   * **Options**
+   * - `data?`: Raw SVG path data string (Motion Canvas style).
+   * - `d?`: Alias for `data` (SVG `d` attribute).
+   * - `points?`: Mixed plain points, rounded-corner points, and Pen Tool Bezier anchors.
+   * - `closed?`: Close loop back to first point (`Z`). Default: `false`
+   * - `radius?`: Default corner rounding radius in px for sharp vertices. Default: `0`
+   * - `smooth?`: Auto-smooth all vertices via Catmull-Rom tangents. Default: `false`
+   * - `tension?`: Global smoothing tension (`0..1`). Default: `0.35`
+   * - `absoluteHandles?`: Treat `in` / `out` handles as absolute coordinates instead of offsets from `at`. Default: `false`
+   * - `viewBox?`: Optional explicit viewBox `[minX, minY, width, height]` (auto-computed when omitted).
+   * - `autoCenter?`: Center the path geometry around `[0, 0]`. Default: `false`
+   * - `start?`: Trim start `[0..1]`. Default: `0`
+   * - `end?`: Trim end `[0..1]`. Default: `1`
+   * - `offset?`: Cyclic trim offset. Default: `0`
+   * - `fillOpacity?`: Fill opacity `[0..1]` independent from stroke trim. Default: `1`
+   * - `lineCap?`: Stroke line cap. Default: `"round"`
+   * - `lineJoin?`: Stroke line join. Default: `"round"`
+   * - `lineDash?`: Optional dashed stroke pattern.
+   * - `fillRule?`: SVG/Canvas fill rule. Default: `"nonzero"`
+   * - `resolution?`: High-DPI rasterization scale. Default: `3`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: PathOptions = {}) {
     super({
       ...options,
@@ -890,7 +948,7 @@ export class Path extends Shape {
     if (typeof document === "undefined" || !this._d) return null;
     const vb = this._explicitViewBox ?? this._computedViewBox;
     const [vbX, vbY, vbW, vbH] = vb;
-    const pad = Math.max(6, this.strokeWidth * 2 + 6);
+    const pad = Math.max(6, this.strokeWidth() * 2 + 6);
     const fillVal = this.fill();
     const strokeRgba = Color.toRGBA(this.stroke());
     const strokeCss = `rgba(${Math.round(strokeRgba[0] * 255)}, ${Math.round(strokeRgba[1] * 255)}, ${Math.round(strokeRgba[2] * 255)}, ${strokeRgba[3]})`;
@@ -907,7 +965,7 @@ export class Path extends Shape {
 
     const targetRes = Math.min(8, Math.max(this.resolution, this.resolution * Math.max(1, worldScale)));
     const bucketRes = Math.ceil(targetRes * 2) / 2;
-    const key = `${this._d}|${vb.join(",")}|${fillKey}|${strokeCss}|${this.strokeWidth}|${this.lineCap}|${this.lineJoin}|${this.fillRule}|${this.lineDash.join(",")}|${fo.toFixed(3)}|${s.toFixed(3)}|${e.toFixed(3)}|${off.toFixed(3)}|${bucketRes}`;
+    const key = `${this._d}|${vb.join(",")}|${fillKey}|${strokeCss}|${this.strokeWidth()}|${this.lineCap}|${this.lineJoin}|${this.fillRule}|${this.lineDash.join(",")}|${fo.toFixed(3)}|${s.toFixed(3)}|${e.toFixed(3)}|${off.toFixed(3)}|${bucketRes}`;
 
     const drawW = vbW + pad * 2;
     const drawH = vbH + pad * 2;
@@ -951,10 +1009,10 @@ export class Path extends Shape {
     const trimStart = Math.min(s, e);
     const trimEnd = Math.max(s, e);
     const trimLen = Math.max(0, trimEnd - trimStart);
-    if (this.strokeWidth > 0 && trimLen > 0.001 && strokeRgba[3] > 0.001) {
+    if (this.strokeWidth() > 0 && trimLen > 0.001 && strokeRgba[3] > 0.001) {
       c2d.save();
       c2d.strokeStyle = strokeCss;
-      c2d.lineWidth = this.strokeWidth;
+      c2d.lineWidth = this.strokeWidth();
       c2d.lineCap = this.lineCap;
       c2d.lineJoin = this.lineJoin;
       if (this.lineDash.length > 0) {

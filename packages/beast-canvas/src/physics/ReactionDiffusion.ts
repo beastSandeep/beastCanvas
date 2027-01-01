@@ -37,6 +37,18 @@ export class ReactionDiffusion {
   private nextA: Float32Array;
   private nextB: Float32Array;
 
+  /**
+   * Creates a new `ReactionDiffusion`.
+   *
+   * **Options**
+   * - `width?`: Grid width. Default: `64`
+   * - `height?`: Grid height. Default: `64`
+   * - `preset?`: Pattern preset (`"coral" | "mitosis" | "mazes" | "spots"`). Default: `"coral"`
+   * - `dA?`: Diffusion rate A. Default: `1.0`
+   * - `dB?`: Diffusion rate B. Default: `0.5`
+   * - `feed?`: Custom feed rate override.
+   * - `kill?`: Custom kill rate override.
+   */
   constructor(options: ReactionDiffusionOptions = {}) {
     this.width = Math.max(8, Math.round(options.width ?? 64));
     this.height = Math.max(8, Math.round(options.height ?? 64));

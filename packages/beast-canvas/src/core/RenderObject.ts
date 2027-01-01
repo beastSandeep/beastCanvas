@@ -73,6 +73,19 @@ export class RenderObject {
 
   private disposed = false;
 
+  /**
+   * Creates a new `RenderObject`.
+   *
+   * **Options**
+   * - `vertex`: Compiled GLSL vertex shader source.
+   * - `fragment`: Compiled GLSL fragment shader source.
+   * - `vertices`: Interleaved vertex float data.
+   * - `indices?`: Optional index buffer data (`Uint16Array` or `Uint32Array`).
+   * - `attributes`: Attribute layouts matching `layout(location = N)` in the vertex shader.
+   * - `mode?`: Primitive draw mode (defaults to `"triangles"`).
+   * - `uniforms?`: Optional default uniforms applied before every `draw()`.
+   * - `vertexCount?`: Number of vertices per attribute if no `indices` are given (auto-inferred if omitted).
+   */
   constructor(
     readonly ctx: GLContext,
     options: RenderObjectOptions,

@@ -1,6 +1,6 @@
 import { clamp01, Easing, EasingFn, lerp } from "../animation/easing";
 import type { ShapeAnimateAPI } from "../animation/presets";
-import { CallableSignal, Signal, SignalProp } from "../animation/signal";
+import { CallableSignal, createNumberSignal, NumberSignal, Signal, SignalProp } from "../animation/signal";
 import { ThreadGenerator } from "../animation/Thread";
 import { BBox } from "../core/BBox";
 import {
@@ -181,8 +181,45 @@ export abstract class Shape extends Node {
   readonly stroke: CallableSignal<SolidColorInput, this> & ColorTweenMethods;
   private reactiveFill: (() => FillInput) | null = null;
   private reactiveStroke: (() => SolidColorInput) | null = null;
-  strokeWidth: number;
+  readonly strokeWidth: NumberSignal<this>;
 
+  /**
+   * Creates a new `Shape`.
+   *
+   * **Options**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: ShapeOptions = {}) {
     super(options);
     const optFill = options.fill;
@@ -234,7 +271,7 @@ export abstract class Shape extends Node {
       },
     );
 
-    this.strokeWidth = options.strokeWidth ?? 0;
+    this.strokeWidth = createNumberSignal<this>(options.strokeWidth ?? 0, this);
     this.blendMode = options.composite ?? options.blendMode ?? "normal";
     this.mask = options.mask ?? null;
     this.maskChannel = options.maskChannel;
@@ -451,74 +488,6 @@ export abstract class Shape extends Node {
   get BottomLeft() { return this.getAnchors().BottomLeft; }
   get BottomRight() { return this.getAnchors().BottomRight; }
 
-  /** @deprecated Use `yield* shape.position([x, y, z], duration, ease)` instead. */
-  *moveTo(
-    x: number,
-    y: number,
-    z = this.position.z(),
-    duration = 0.5,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    const sx = this.position.x();
-    const sy = this.position.y();
-    const sz = this.position.z();
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.position.set(lerp(sx, x, p), lerp(sy, y, p), lerp(sz, z, p));
-      elapsed += yield;
-    }
-    this.position.set(x, y, z);
-  }
-
-  /** @deprecated Use `yield* shape.rotation.z(angle, duration, ease)` or `yield* shape.rotation([x, y, z], duration, ease)` instead. */
-  *rotateTo(
-    target: number | [number, number, number],
-    duration = 0.5,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    const rx0 = this.rotation.x();
-    const ry0 = this.rotation.y();
-    const rz0 = this.rotation.z();
-    const rx1 = Array.isArray(target) ? target[0] : rx0;
-    const ry1 = Array.isArray(target) ? target[1] : ry0;
-    const rz1 = Array.isArray(target) ? target[2] : target;
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.rotation.set(lerp(rx0, rx1, p), lerp(ry0, ry1, p), lerp(rz0, rz1, p));
-      elapsed += yield;
-    }
-    this.rotation.set(rx1, ry1, rz1);
-  }
-
-  /** @deprecated Use `yield* shape.scale([target, target, target], duration, ease)` instead. */
-  *scaleTo(
-    target: number,
-    duration = 0.5,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    const sx = this.scale.x();
-    const sy = this.scale.y();
-    const sz = this.scale.z();
-    let elapsed = 0;
-    while (elapsed < duration) {
-      const p = ease(clamp01(elapsed / Math.max(1e-6, duration)));
-      this.scale.set(lerp(sx, target, p), lerp(sy, target, p), lerp(sz, target, p));
-      elapsed += yield;
-    }
-    this.scale.set(target, target, target);
-  }
-
-  /** @deprecated Use `yield* shape.stroke(target, duration, ease)` instead. */
-  *strokeTo(
-    target: SolidColorInput,
-    duration = 0.6,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    yield* this.stroke(target, duration, ease);
-  }
-
   /** Returns this shape's current solid fill color as a `Color` instance (or its first stop if gradient). */
   fillColor(): Color {
     const cur = this.fill();
@@ -526,24 +495,6 @@ export abstract class Shape extends Node {
       return Color.rgba(...cur.stops[0].color);
     }
     return Color.solid(cur);
-  }
-
-  /** @deprecated Use `yield* shape.fill(target, duration, ease)` instead. */
-  *fillTo(
-    target: SolidColorInput,
-    duration = 0.6,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    yield* this.fill(target, duration, ease);
-  }
-
-  /** @deprecated Use `yield* shape.opacity(target, duration, ease)` instead. */
-  *opacityTo(
-    target: number,
-    duration = 0.5,
-    ease: EasingFn = Easing.easeInOutCubic,
-  ): ThreadGenerator {
-    yield* this.opacity(target, duration, ease);
   }
 
   /** Deterministic opacity flicker (great for neon signs, holograms, glitches). */
@@ -576,7 +527,7 @@ export abstract class Shape extends Node {
     duration = 0.8,
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
-    yield* this.fillTo(to, duration, ease);
+    yield* this.fill(to, duration, ease);
   }
 
   /** GPU noise-threshold dissolve reveal (`1 -> 0`) using `this.fx.dissolve`. */

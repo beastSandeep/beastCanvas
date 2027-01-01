@@ -142,6 +142,29 @@ export class ParticleSystem extends Shape {
   private gpuState: WebGPUParticleState | null = null;
   private gpuBufferDirty = true;
 
+  /**
+   * Creates a new `ParticleSystem`.
+   *
+   * **Inherited from `types`**
+   * - `count?`: Number of particles to simulate (WebGPU compute handles 10k–250k+ easily). Default: `4096`
+   * - `emitter?`: Emitter shape used on initialization and respawn. Default: `"sphere"`
+   * - `origin?`: Emitter center `[x, y, z]`. Default: `[0, 0, 0]`
+   * - `emitterRadius?`: Emitter radius (or half-extents for `"box"`). Default: `260`
+   * - `initialSpeed?`: Initial random speed spread. Default: `45`
+   * - `lifeRange?`: Minimum/maximum particle lifetime in seconds. Default: `[2.2, 5.8]`
+   * - `sizeRange?`: Minimum/maximum billboard size in world units. Default: `[2.5, 6.5]`
+   * - `colorStart?`: Start color (slow / newborn particles). Default: `"#38bdf8"`
+   * - `colorMid?`: Mid-life / medium-speed color. Default: `"#818cf8"`
+   * - `colorEnd?`: Fast / peak-energy color. Default: `"#f472b6"`
+   * - `timeScale?`: Global simulation time scale. Default: `1.0`
+   * - `maxSpeed?`: Maximum particle speed clamp (prevents tunneling / explosions). Default: `650`
+   * - `seed?`: Deterministic PRNG seed. Default: `1337`
+   * - `backend?`: Preferred execution backend: `"auto"` (WebGPU compute when available, else WebGL2 instanced fallback). Default: `"auto"`
+   * - `forces?`: Initial force fields applied to this particle system.
+   * - `autoStep?`: Automatically advance simulation inside `draw()` using real frame time. Default: `false`
+   * - `name?`: Optional debug name.
+   * - `renderOrder?`: Optional draw order. Default: `5`
+   */
   constructor(options: ParticleSystemOptions = {}) {
     super({
       name: options.name ?? "ParticleSystem",

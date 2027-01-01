@@ -265,6 +265,50 @@ export class Polygon extends Shape {
   private cachedCy = 0;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Polygon`.
+   *
+   * **Options**
+   * - `points`: Vertices in local space (+Y is up), accepting `[x, y]`, `{ x, y }`, `Vector2`, or scalars.
+   * - `radius?`: Optional corner rounding radius in local units (alias for `cornerRadius`). Default: `0`
+   * - `cornerRadius?`: Optional corner rounding radius in local units. Default: `0`
+   * - `resolution?`: Canvas raster resolution multiplier for crisp AA edges. Default: `1.5`
+   * - `padding?`: Extra padding around polygon bounds. Default: `12`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: PolygonOptions) {
     super({
       name: options.name ?? "Polygon",
@@ -309,7 +353,7 @@ export class Polygon extends Shape {
       if (p[1] > maxY) maxY = p[1];
     }
 
-    const pad = this.padding + this.strokeWidth;
+    const pad = this.padding + this.strokeWidth();
     const w = Math.max(8, Math.ceil(maxX - minX + pad * 2));
     const h = Math.max(8, Math.ceil(maxY - minY + pad * 2));
     const cx = (minX + maxX) * 0.5;
@@ -401,11 +445,11 @@ export class Polygon extends Shape {
         }
       }
     }
-    if (this.stroke() && this.strokeWidth > 0) {
+    if (this.stroke() && this.strokeWidth() > 0) {
       const rgba = Color.toRGBA(this.stroke() as SolidColorInput);
       if (rgba[3] > 0.001) {
         c2d.strokeStyle = `rgba(${Math.round(rgba[0] * 255)},${Math.round(rgba[1] * 255)},${Math.round(rgba[2] * 255)},${rgba[3]})`;
-        c2d.lineWidth = this.strokeWidth;
+        c2d.lineWidth = this.strokeWidth();
         c2d.stroke();
       }
     }
@@ -424,7 +468,7 @@ export class Polygon extends Shape {
   ): void {
     const gl = ctx.gl;
     const curRadius = Math.max(0, this.radius());
-    const hasStroke = this.strokeWidth > 0 && Color.toRGBA(this.stroke())[3] > 0.001;
+    const hasStroke = this.strokeWidth() > 0 && Color.toRGBA(this.stroke())[3] > 0.001;
 
     const fillVal = this.fill();
     const isLinearGrad = fillVal instanceof LinearGradient;
@@ -530,12 +574,12 @@ export class Polygon extends Shape {
     if (
       fillKey !== this.lastFillKey ||
       strokeKey !== this.lastStrokeKey ||
-      this.strokeWidth !== this.lastLineWidth ||
+      this.strokeWidth() !== this.lastLineWidth ||
       curRadius !== this.lastRadius
     ) {
       this.lastFillKey = fillKey;
       this.lastStrokeKey = strokeKey;
-      this.lastLineWidth = this.strokeWidth;
+      this.lastLineWidth = this.strokeWidth();
       this.lastRadius = curRadius;
       this.dirty = true;
     }

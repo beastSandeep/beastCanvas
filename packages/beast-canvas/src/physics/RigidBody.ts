@@ -31,6 +31,23 @@ export class RigidBody {
   angularVelocity: number;
   isStatic: boolean;
 
+  /**
+   * Creates a new `RigidBody`.
+   *
+   * **Options**
+   * - `x?`
+   * - `y?`
+   * - `z?`
+   * - `vx?`
+   * - `vy?`
+   * - `vz?`
+   * - `radius?`
+   * - `mass?`
+   * - `restitution?`
+   * - `friction?`
+   * - `angularVelocity?`
+   * - `isStatic?`
+   */
   constructor(options: RigidBodyOptions = {}) {
     this.x = options.x ?? 0;
     this.y = options.y ?? 0;

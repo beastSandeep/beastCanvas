@@ -56,6 +56,19 @@ export class ArrayModifier {
   objectOffset: Node | null;
   enabled: boolean;
 
+  /**
+   * Creates a new `ArrayModifier`.
+   *
+   * **Options**
+   * - `count?`: Number of generated copies (including the original). Default: `5`
+   * - `constantOffset?`: Constant world-space offset added per copy. Default: `{ x: 80, y: 0, z: 0 }`
+   * - `relativeOffset?`: Relative offset multiplied by `itemSize` per copy. Default: `{ x: 0, y: 0, z: 0 }`
+   * - `itemSize?`: Reference item dimensions used by `relativeOffset`. Default: `{ x: 40, y: 40, z: 40 }`
+   * - `rotationStep?`: Incremental Euler rotation in degrees per copy. Default: `{ x: 0, y: 0, z: 0 }`
+   * - `scaleStep?`: Incremental scale delta per copy. Default: `{ x: 0, y: 0, z: 0 }`
+   * - `objectOffset?`: Optional target object whose transform contributes per-copy offset (like Blender Object Offset).
+   * - `enabled?`
+   */
   constructor(options: ArrayModifierOptions = {}) {
     this.count = Math.max(1, Math.round(options.count ?? 5));
     this.constantOffset = options.constantOffset ?? { x: 80, y: 0, z: 0 };
@@ -120,6 +133,16 @@ export class LinearArray {
   rotationStep: Partial<Vec3>;
   enabled: boolean;
 
+  /**
+   * Creates a new `LinearArray`.
+   *
+   * **Options**
+   * - `spacing?`: Spacing between consecutive items. Default: `70`
+   * - `direction?`: Normalized direction vector. Default: `{ x: 1, y: 0, z: 0 }`
+   * - `center?`: Center the array around `(0, 0, 0)`. Default: `true`
+   * - `rotationStep?`: Incremental rotation per item in degrees.
+   * - `enabled?`
+   */
   constructor(options: LinearArrayOptions = {}) {
     this.spacing = options.spacing ?? 70;
     const dx = options.direction?.x ?? 1;
@@ -174,6 +197,18 @@ export class RadialArray {
   stepOffset: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `RadialArray`.
+   *
+   * **Options**
+   * - `radius?`: Circle radius in world units. Default: `220`
+   * - `startAngle?`: Start angle in degrees. Default: `0`
+   * - `endAngle?`: End angle in degrees. Default: `360`
+   * - `orientToCenter?`: Orient each item toward/away from center. Default: `true`
+   * - `plane?`: Arrangement plane (`"xy"` for 2D, `"xz"` for 3D). Default: `"xy"`
+   * - `stepOffset?`: Optional incremental vertical offset per item. Default: `0`
+   * - `enabled?`
+   */
   constructor(options: RadialArrayOptions = {}) {
     this.radius = options.radius ?? 220;
     this.startAngle = options.startAngle ?? 0;
@@ -237,6 +272,18 @@ export class SpiralArray {
   orientToTangent: boolean;
   enabled: boolean;
 
+  /**
+   * Creates a new `SpiralArray`.
+   *
+   * **Options**
+   * - `startRadius?`: Starting spiral radius. Default: `40`
+   * - `endRadius?`: Ending spiral radius. Default: `320`
+   * - `turns?`: Number of full revolutions. Default: `3`
+   * - `height?`: Total height progression along Z (or Y on `"xz"` plane). Default: `0`
+   * - `plane?`: Arrangement plane (`"xy"` or `"xz"`). Default: `"xy"`
+   * - `orientToTangent?`: Align rotation to spiral tangent. Default: `true`
+   * - `enabled?`
+   */
   constructor(options: SpiralArrayOptions = {}) {
     this.startRadius = options.startRadius ?? 40;
     this.endRadius = options.endRadius ?? 320;

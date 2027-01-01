@@ -29,6 +29,16 @@ export class LookAtConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `LookAtConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `mode?`: `"2d"` rotates around Z only; `"3d"` computes yaw (Y) & pitch (X). Default: `"2d"`
+   * - `angleOffset?`: Angle offset in degrees added after aiming. Default: `0`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: LookAtConstraintOptions) {
     this.target = options.target;
     this.mode = options.mode ?? "2d";
@@ -77,6 +87,17 @@ export class CopyPositionConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `CopyPositionConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `axes?`
+   * - `offset?`
+   * - `multiplier?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: CopyAxisOptions) {
     this.target = options.target;
     this.axes = { x: options.axes?.x ?? true, y: options.axes?.y ?? true, z: options.axes?.z ?? true };
@@ -105,6 +126,17 @@ export class CopyRotationConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `CopyRotationConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `axes?`
+   * - `offset?`
+   * - `multiplier?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: CopyAxisOptions) {
     this.target = options.target;
     this.axes = { x: options.axes?.x ?? true, y: options.axes?.y ?? true, z: options.axes?.z ?? true };
@@ -133,6 +165,17 @@ export class CopyScaleConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `CopyScaleConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `axes?`
+   * - `offset?`
+   * - `multiplier?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: CopyAxisOptions) {
     this.target = options.target;
     this.axes = { x: options.axes?.x ?? true, y: options.axes?.y ?? true, z: options.axes?.z ?? true };
@@ -168,6 +211,16 @@ export class LimitConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `LimitConstraint`.
+   *
+   * **Options**
+   * - `property?`
+   * - `min?`
+   * - `max?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: LimitConstraintOptions = {}) {
     this.property = options.property ?? "position";
     this.min = options.min ?? {};
@@ -212,6 +265,17 @@ export class DistanceConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `DistanceConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `distance`
+   * - `mode?`: `"inside"` keeps within radius, `"outside"` pushes out (collision shell!), `"exact"` locks on shell. Default: `"outside"`
+   * - `is3D?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: DistanceConstraintOptions) {
     this.target = options.target;
     this.distance = Math.max(0, options.distance);
@@ -267,6 +331,17 @@ export class FollowPathConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `FollowPathConstraint`.
+   *
+   * **Options**
+   * - `curve`
+   * - `progress`: Normalized progress `[0..1]` (supports reactive getter `() => ...`).
+   * - `orient?`
+   * - `angleOffset?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: FollowPathConstraintOptions) {
     this.curve = options.curve;
     this.progress = options.progress;
@@ -312,6 +387,17 @@ export class ParentConstraint implements Constraint {
   weight: number;
   enabled: boolean;
 
+  /**
+   * Creates a new `ParentConstraint`.
+   *
+   * **Options**
+   * - `target`
+   * - `offset?`
+   * - `copyRotation?`
+   * - `copyScale?`
+   * - `weight?`
+   * - `enabled?`
+   */
   constructor(options: ParentConstraintOptions) {
     this.target = options.target;
     this.offset = options.offset ?? {};

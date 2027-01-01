@@ -1,3 +1,4 @@
+import { createNumberSignal, NumberSignal } from "../../animation/signal";
 import { Color, MAX_GRADIENT_STOPS } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
 import { Material, MATERIAL_GLSL } from "../../core/Material";
@@ -237,22 +238,67 @@ function getCylinderGPU(
  * multi-light Blinn-Phong shading and Solid / Wireframe / Vertex / Normals view modes.
  */
 export class Cylinder extends Shape {
-  radiusTop: number;
-  radiusBottom: number;
-  height: number;
+  readonly radiusTop: NumberSignal<this>;
+  readonly radiusBottom: NumberSignal<this>;
+  readonly height: NumberSignal<this>;
   segments: number;
-  shininess: number;
+  readonly shininess: NumberSignal<this>;
   private mvp = new Matrix4();
   private normalMatrix = new Matrix4();
 
+  /**
+   * Creates a new `Cylinder`.
+   *
+   * **Options**
+   * - `radiusTop?`: Top radius (defaults to `radius` or `60`).
+   * - `radiusBottom?`: Bottom radius (defaults to `radius` or `60`).
+   * - `radius?`: Uniform radius shorthand.
+   * - `height?`: Cylinder height along Y (defaults to `140`).
+   * - `segments?`: Radial segments (defaults to `32`).
+   * - `shininess?`: Specular shininess exponent (defaults to `40`).
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: CylinderOptions = {}) {
     super(options);
     const r = options.radius ?? 60;
-    this.radiusTop = options.radiusTop ?? r;
-    this.radiusBottom = options.radiusBottom ?? r;
-    this.height = options.height ?? 140;
+    this.radiusTop = createNumberSignal<this>(options.radiusTop ?? r, this);
+    this.radiusBottom = createNumberSignal<this>(options.radiusBottom ?? r, this);
+    this.height = createNumberSignal<this>(options.height ?? 140, this);
     this.segments = options.segments ?? 32;
-    this.shininess = options.shininess ?? 40;
+    this.shininess = createNumberSignal<this>(options.shininess ?? 40, this);
   }
 
   override isOpaque(worldOpacity = this.opacity()): boolean {
@@ -268,9 +314,9 @@ export class Cylinder extends Shape {
   ): void {
     const gpu = getCylinderGPU(
       ctx,
-      this.radiusTop,
-      this.radiusBottom,
-      this.height,
+      this.radiusTop(),
+      this.radiusBottom(),
+      this.height(),
       this.segments,
     );
     const mode = resolveViewMode(ctx, this.viewMode);
@@ -283,7 +329,7 @@ export class Cylinder extends Shape {
       uModel: model,
       uNormalMatrix: this.normalMatrix,
       uOpacity: worldOpacity,
-      uShininess: this.shininess,
+      uShininess: this.shininess(),
       ...Color.toFillUniforms(this.fill()),
       ...getLightUniforms(ctx, this.viewMode),
       ...(this.material ? this.material.bind(ctx, gpu.program) : Material.emptyUniforms()),
@@ -322,6 +368,49 @@ export interface ConeOptions extends Omit<CylinderOptions, "radiusTop" | "radius
  * and Solid / Wireframe / Vertex / Normals view modes.
  */
 export class Cone extends Cylinder {
+  /**
+   * Creates a new `Cone`.
+   *
+   * **Options**
+   * - `radius?`: Base radius of the cone (defaults to `70`).
+   * - `height?`: Cylinder height along Y (defaults to `140`).
+   * - `segments?`: Radial segments (defaults to `32`).
+   * - `shininess?`: Specular shininess exponent (defaults to `40`).
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   */
   constructor(options: ConeOptions = {}) {
     super({
       ...options,

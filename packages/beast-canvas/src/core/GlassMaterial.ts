@@ -158,6 +158,49 @@ export class GlassMaterial extends Material {
   /** Crisp inner bezel / edge highlight (`0..1`). */
   edgeHighlight: number;
 
+  /**
+   * Creates a new `GlassMaterial`.
+   *
+   * **Options**
+   * - `ior?`: Index of refraction (`1.0` = air, `1.33` = water, `1.5` = glass, `2.42` = diamond). Default: `1.5`
+   * - `transmission?`: Light transmission factor (`0..1`). Default: `0.92`
+   * - `thickness?`: Virtual glass thickness driving refraction offset & absorption (`0..4`). Default: `1.2`
+   * - `blur?`: Frosted glass blur radius (`0..1`). Default: `0.18`
+   * - `chromaticAberration?`: Spectral dispersion / RGB split strength (`0..1`). Default: `0.12`
+   * - `fresnelPower?`: Fresnel edge falloff exponent (`0.5..8`). Default: `3.0`
+   * - `fresnelColor?`: Rim Fresnel glow color. Default: `"#e0f2fe"`
+   * - `tintColor?`: Interior glass tint color (absorption tint). Default: `"#bae6fd"`
+   * - `specularIntensity?`: Specular highlight intensity (`0..3`). Default: `1.35`
+   * - `reflectionStrength?`: Environment reflection strength (`0..1`). Default: `0.45`
+   * - `edgeHighlight?`: Crisp inner bezel / edge highlight (`0..1`). Default: `0.6`
+   *
+   * **Inherited from `Material`**
+   * - `name?`: Human-readable material label.
+   * - `color?`: Base tint color multiplied with `albedoMap` (defaults to `"#ffffff"`).
+   * - `metalness?`: Metallic factor (`0` = dielectric, `1` = metal). Defaults to `0`.
+   * - `roughness?`: Surface roughness (`0` = mirror smooth, `1` = matte). Defaults to `0.45`.
+   * - `shininess?`: Explicit Blinn-Phong shininess override (auto-derived from `roughness` if omitted).
+   * - `emissive?`: Self-illumination emissive tint (defaults to `"#000000"`).
+   * - `emissiveIntensity?`: Multiplier for `emissive` / `emissiveMap` (defaults to `1.0`).
+   * - `normalScale?`: Normal map perturbation strength (defaults to `1.0`).
+   * - `aoIntensity?`: Ambient occlusion map strength (`0..1`, defaults to `1.0`).
+   * - `opacity?`: Alpha/opacity multiplier (`0..1`, defaults to `1.0`).
+   * - `displacementScale?`: Height/displacement scale metadata (defaults to `0.05`).
+   * - `uvScale?`: UV tiling scale `[scaleX, scaleY]` (defaults to `[1, 1]`).
+   * - `uvOffset?`: UV offset `[offsetX, offsetY]` (defaults to `[0, 0]`).
+   * - `repeat?`: Wrap texture coordinates by repeating (defaults to `true`).
+   * - `albedoMap?`: Albedo / base color / diffuse map (alias: `map`, `diffuseMap`).
+   * - `map?`: Alias for `albedoMap`.
+   * - `diffuseMap?`: Alias for `albedoMap`.
+   * - `normalMap?`: Tangent-space RGB normal map.
+   * - `roughnessMap?`: Grayscale roughness map (`0` = glossy, `1` = rough).
+   * - `metalnessMap?`: Grayscale metalness map (`0` = non-metal, `1` = metal).
+   * - `aoMap?`: Ambient occlusion grayscale map.
+   * - `emissiveMap?`: Emissive self-illumination RGB map.
+   * - `specularMap?`: Specular intensity/mask grayscale map.
+   * - `alphaMap?`: Alpha transparency grayscale map.
+   * - `displacementMap?`: Height / displacement map.
+   */
   constructor(options: GlassMaterialOptions = {}) {
     super({
       name: options.name ?? "GlassMaterial",

@@ -109,6 +109,23 @@ export abstract class ProceduralTexture {
   private _program: Program | null = null;
   private _owner: GLContext | null = null;
 
+  /**
+   * Creates a new `ProceduralTexture`.
+   *
+   * **Options**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: BaseProceduralTextureOptions = {}) {
     this._width = Math.max(8, Math.round(options.width ?? 512));
     this._height = Math.max(8, Math.round(options.height ?? 512));

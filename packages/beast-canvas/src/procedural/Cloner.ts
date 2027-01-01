@@ -126,6 +126,40 @@ export class Cloner extends Group {
   autoEvaluate = true;
   private boundMesh: InstancedMesh | null = null;
 
+  /**
+   * Creates a new `Cloner`.
+   *
+   * **Options**
+   * - `layout?`: Layout arrangement mode. Default: `"grid"`
+   * - `createItem`: Source shape factory called once per clone (or a single template shape cloned via `item`).
+   * - `count?`: Number of clones for `"line"`, `"circle"`, `"spiral"`, `"curve"`, `"random"`, `"custom"`. Default: `12`
+   * - `rows?`: Row count for `"grid"` layout. Default: `5`
+   * - `columns?`: Column count for `"grid"` layout. Default: `8`
+   * - `gap?`: Spacing between grid cells or line items. Default: `16`
+   * - `gapX?`: Optional X gap override for grids.
+   * - `gapY?`: Optional Y gap override for grids.
+   * - `gapZ?`: Optional Z gap override for 3D lattice grids.
+   * - `layers?`: Depth layer count for 3D volumetric grids (`rows × columns × layers`). Default: `1`
+   * - `stagger?`: Row/column/hex stagger arrangement mode. Default: `"none"`
+   * - `staggerAmount?`: Fractional stagger shift (`0.5` = classic brick/hex offset). Default: `0.5`
+   * - `filter?`: Optional cell predicate to carve shapes out of the grid.
+   * - `maskField?`: Optional field used to carve out cells where `sample(pos) < maskThreshold`.
+   * - `maskThreshold?`: Threshold used with `maskField`. Default: `0.5`
+   * - `radius?`: Radius for `"circle"` / `"spiral"` layouts. Default: `220`
+   * - `endRadius?`: Outer radius for `"spiral"` layout. Default: `340`
+   * - `turns?`: Number of spiral turns. Default: `2.5`
+   * - `spread?`: Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `[800, 500]`
+   * - `minDistance?`: Minimum spacing for `"poisson"` layout. Default: `42`
+   * - `fibonacci3D?`: Generate 3D Fibonacci sphere points for `"fibonacci"` layout. Default: `false`
+   * - `relaxIterations?`: Lloyd relaxation iterations for `"voronoi"` layout. Default: `2`
+   * - `seed?`: Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `1337`
+   * - `curvePoints?`: Curve points for `"curve"` layout.
+   * - `positionAt?`: Custom position callback for `"custom"` layout.
+   * - `name?`: Optional container name.
+   * - `plane?`: Grid plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
+   * - `baseScale?`: Optional initial uniform/per-axis scale for instanced-only clones.
+   * - `baseColor?`: Optional initial base color for instanced-only clones.
+   */
   constructor(options: ClonerOptions) {
     super({ name: options.name ?? "Cloner" });
 
@@ -472,6 +506,38 @@ export interface GridClonerOptions extends Omit<ClonerOptions, "layout" | "count
 
 /** Convenience `Cloner` pre-configured for `"grid"` layout. */
 export class Grid extends Cloner {
+  /**
+   * Creates a new `Grid`.
+   *
+   * **Options**
+   * - `rows`: Row count for `"grid"` layout. Default: `5`
+   * - `columns`: Column count for `"grid"` layout. Default: `8`
+   * - `name?`: Optional container name.
+   * - `radius?`: Radius for `"circle"` / `"spiral"` layouts. Default: `220`
+   * - `gap?`: Spacing between grid cells or line items. Default: `16`
+   * - `createItem`: Source shape factory called once per clone (or a single template shape cloned via `item`).
+   * - `gapX?`: Optional X gap override for grids.
+   * - `gapY?`: Optional Y gap override for grids.
+   * - `gapZ?`: Optional Z gap override for 3D lattice grids.
+   * - `layers?`: Depth layer count for 3D volumetric grids (`rows × columns × layers`). Default: `1`
+   * - `stagger?`: Row/column/hex stagger arrangement mode. Default: `"none"`
+   * - `staggerAmount?`: Fractional stagger shift (`0.5` = classic brick/hex offset). Default: `0.5`
+   * - `filter?`: Optional cell predicate to carve shapes out of the grid.
+   * - `maskField?`: Optional field used to carve out cells where `sample(pos) < maskThreshold`.
+   * - `maskThreshold?`: Threshold used with `maskField`. Default: `0.5`
+   * - `endRadius?`: Outer radius for `"spiral"` layout. Default: `340`
+   * - `turns?`: Number of spiral turns. Default: `2.5`
+   * - `spread?`: Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `[800, 500]`
+   * - `minDistance?`: Minimum spacing for `"poisson"` layout. Default: `42`
+   * - `fibonacci3D?`: Generate 3D Fibonacci sphere points for `"fibonacci"` layout. Default: `false`
+   * - `relaxIterations?`: Lloyd relaxation iterations for `"voronoi"` layout. Default: `2`
+   * - `seed?`: Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `1337`
+   * - `curvePoints?`: Curve points for `"curve"` layout.
+   * - `positionAt?`: Custom position callback for `"custom"` layout.
+   * - `plane?`: Grid plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
+   * - `baseScale?`: Optional initial uniform/per-axis scale for instanced-only clones.
+   * - `baseColor?`: Optional initial base color for instanced-only clones.
+   */
   constructor(options: GridClonerOptions) {
     super({ ...options, layout: "grid", name: options.name ?? "Grid" });
   }

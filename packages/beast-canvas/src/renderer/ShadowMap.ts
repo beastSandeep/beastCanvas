@@ -39,6 +39,12 @@ export class ShadowMap {
   hasShadow = false;
   bias = 0.0025;
 
+  /**
+   * Creates a new `ShadowMap`.
+   *
+   * **Options**
+   * - `resolution?`: Shadow map resolution (square). Defaults to `2048`.
+   */
   constructor(
     private ctx: GLContext,
     options: ShadowMapOptions = {},

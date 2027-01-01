@@ -91,12 +91,35 @@ void main() {
 /**
  * Blender-inspired GPU **GradientTexture** (`linear`, `quadratic`, `easing`,
  * `diagonal`, `spherical`, `quadratic-sphere`, `radial`).
+ *
+ * Without `colorA` and `colorB`, outputs grayscale (`vec3(v)`).
  */
 export class GradientTexture extends ProceduralTexture {
   private _type: GradientTextureType;
   private _colorA: SolidColorInput | null;
   private _colorB: SolidColorInput | null;
 
+  /**
+   * Creates a GPU gradient texture.
+   *
+   * **Gradient options**
+   * - `type`: `"linear"` | `"quadratic"` | `"easing"` | `"diagonal"` | `"spherical"` | `"quadratic-sphere"` | `"radial"` (angular sweep). Default: `"linear"`
+   * - `colorA`: Color at gradient value `0` (optional; grayscale if omitted).
+   * - `colorB`: Color at gradient value `1` (optional; grayscale if omitted).
+   *
+   * **Inherited procedural options**
+   * - `width` / `height`: Backing-store size in px. Default: `512`
+   * - `scale`: Pattern frequency/scale multiplier. Default: `6`
+   * - `offset`: UV offset `[x, y]`. Default: `[0, 0]`
+   * - `speed`: Animation speed (`0` = static, affects `"radial"` sweep). Default: `0`
+   * - `seed`: Deterministic seed offset. Default: `0`
+   * - `contrast`: Contrast multiplier around `0.5`. Default: `1`
+   * - `brightness`: Additive brightness offset. Default: `0`
+   * - `threshold`: Optional smoothstep cutoff in `[0..1]` (`< 0` disables).
+   * - `softness`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert`: Flip output (`1 - v`). Default: `false`
+   * - `wrap`: WebGL2 wrap mode (`"repeat"` | `"mirrored-repeat"` | `"clamp-to-edge"`). Default: `"repeat"`
+   */
   constructor(options: GradientTextureOptions = {}) {
     super(options);
     this._type = options.type ?? "linear";

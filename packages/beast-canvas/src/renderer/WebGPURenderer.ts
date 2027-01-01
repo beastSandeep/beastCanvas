@@ -326,9 +326,9 @@ export class WebGPURenderer {
       if (s instanceof Cube) {
         const fill = Color.toRGBA(s.fill() as SolidColorInput);
         const u = this.uniformScratch;
-        const m = new Matrix4(this.mvp).scale(s.width, s.height, s.depth);
+        const m = new Matrix4(this.mvp).scale(s.width(), s.height(), s.depth());
         u.set(m.elements, 0);
-        const modelScaled = new Matrix4(item.world).scale(s.width, s.height, s.depth);
+        const modelScaled = new Matrix4(item.world).scale(s.width(), s.height(), s.depth());
         u.set(modelScaled.elements, 16);
         u.set(fill, 32);
         u[36] = item.opacity;
@@ -365,7 +365,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.strokeWidth;
+        u[27] = s.strokeWidth();
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));
@@ -386,7 +386,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.strokeWidth;
+        u[27] = s.strokeWidth();
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));
@@ -406,7 +406,7 @@ export class WebGPURenderer {
         u[24] = stroke[0];
         u[25] = stroke[1];
         u[26] = stroke[2];
-        u[27] = s.strokeWidth;
+        u[27] = s.strokeWidth();
         u[28] = item.opacity;
         pass.setPipeline(this.shape2dPipeline);
         pass.setBindGroup(0, makeUniformBG(this.shape2dPipeline, 32 * 4));

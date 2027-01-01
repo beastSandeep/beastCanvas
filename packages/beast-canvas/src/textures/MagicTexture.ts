@@ -92,6 +92,28 @@ export class MagicTexture extends ProceduralTexture {
   private _distortion: number;
   private _colorOutput: boolean;
 
+  /**
+   * Creates a new `MagicTexture`.
+   *
+   * **Options**
+   * - `depth?`: Iteration depth of the trigonometric interference pattern (`1..10`). Default: `3`
+   * - `distortion?`: Distortion intensity (matches Blender's Distortion slider). Default: `1`
+   * - `colorOutput?`: Output psychedelic RGB interference colors instead of grayscale. Default: `false`
+   *
+   * **Inherited from `BaseProceduralTextureOptions`**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: MagicTextureOptions = {}) {
     super(options);
     this._depth = Math.max(0, Math.min(10, Math.round(options.depth ?? 3)));

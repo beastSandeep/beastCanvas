@@ -1,5 +1,5 @@
 import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
-import { SignalProp } from "../../animation/signal";
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
 import { Color, Vec2 } from "../../core/Color";
 import { toVec2, Vec2Like } from "../../core/vecLike";
@@ -181,10 +181,60 @@ export class Line extends Shape {
   startArrow: boolean;
   endArrow: boolean;
   arrowSize: number | null;
-  startOffset: number;
-  endOffset: number;
+  readonly startOffset: NumberSignal<this>;
+  readonly endOffset: NumberSignal<this>;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Line`.
+   *
+   * **Options**
+   * - `from?`: Start point (`[x, y]`, `{ x, y }`, `Vector2`, scalar, or reactive getter).
+   * - `to?`: End point (`[x, y]`, `{ x, y }`, `Vector2`, scalar, or reactive getter).
+   * - `points?`: Optional multi-point polyline accepting any `Vec2Like` entries.
+   * - `start?`: Normalized start trim along path in `[0..1]` or reactive getter `() => ...` (defaults to `0`).
+   * - `end?`: Normalized end progress along path in `[0..1]` or reactive getter `() => ...` (defaults to `1`).
+   * - `lineDash?`: Dash pattern `[dashLength, gapLength]` (e.g. `[20, 20]`).
+   * - `startArrow?`: Draw an arrowhead at the start of the line.
+   * - `endArrow?`: Draw an arrowhead at the end of the line.
+   * - `arrowSize?`: Arrowhead length/width scale in local units (defaults to `strokeWidth  2.5`).
+   * - `startOffset?`: Trim distance from the start point.
+   * - `endOffset?`: Trim distance from the end point.
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: LineOptions = {}) {
     super({
       ...options,
@@ -210,8 +260,8 @@ export class Line extends Shape {
     this.startArrow = options.startArrow ?? false;
     this.endArrow = options.endArrow ?? false;
     this.arrowSize = options.arrowSize ?? null;
-    this.startOffset = options.startOffset ?? 0;
-    this.endOffset = options.endOffset ?? 0;
+    this.startOffset = createNumberSignal<this>(options.startOffset ?? 0, this);
+    this.endOffset = createNumberSignal<this>(options.endOffset ?? 0, this);
   }
 
   /** Smoothly tweens `end` draw progress (`0..1`) to `target`. */
@@ -287,7 +337,7 @@ export class Line extends Shape {
     if (e <= s + 1e-4) return;
 
     const { program, vao } = getLineGPU(ctx);
-    const arrowSz = this.arrowSize ?? Math.max(8, this.strokeWidth * 2.5);
+    const arrowSz = this.arrowSize ?? Math.max(8, this.strokeWidth() * 2.5);
     const poly: Vec2[] = this.points && this.points.length >= 2 ? this.points : [this.from, this.to];
 
     // Compute cumulative segment lengths for start/end trimming
@@ -327,12 +377,12 @@ export class Line extends Shape {
       const uy = dy / len;
 
       const a: Vec2 = [
-        rawA[0] + ux * (isFirst ? this.startOffset : 0),
-        rawA[1] + uy * (isFirst ? this.startOffset : 0),
+        rawA[0] + ux * (isFirst ? this.startOffset() : 0),
+        rawA[1] + uy * (isFirst ? this.startOffset() : 0),
       ];
       const b: Vec2 = [
-        rawB[0] - ux * (isLast ? this.endOffset : 0),
-        rawB[1] - uy * (isLast ? this.endOffset : 0),
+        rawB[0] - ux * (isLast ? this.endOffset() : 0),
+        rawB[1] - uy * (isLast ? this.endOffset() : 0),
       ];
 
       const minX = Math.min(a[0], b[0]);
@@ -344,7 +394,7 @@ export class Line extends Shape {
       const drawStartArrow = isFirst && this.startArrow;
       const drawEndArrow = isLast && this.endArrow;
       const arrowPad = drawStartArrow || drawEndArrow ? arrowSz * 2 : 0;
-      const pad = Math.max(this.strokeWidth, 0) + arrowPad + 6;
+      const pad = Math.max(this.strokeWidth(), 0) + arrowPad + 6;
 
       this.mvp.set(viewProj).multiply(model).translate(cx, cy, 0);
       program.use();
@@ -353,7 +403,7 @@ export class Line extends Shape {
         uQuadSize: [maxX - minX + pad, maxY - minY + pad],
         uLineA: [a[0] - cx, a[1] - cy],
         uLineB: [b[0] - cx, b[1] - cy],
-        uLineWidth: this.strokeWidth,
+        uLineWidth: this.strokeWidth(),
         uDash: this.lineDash ?? [0, 0],
         uStartArrow: drawStartArrow ? 1 : 0,
         uEndArrow: drawEndArrow ? 1 : 0,

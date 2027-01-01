@@ -64,6 +64,14 @@ export class Debug {
 
   private overlayEl: HTMLDivElement | null = null;
 
+  /**
+   * Creates a new `Debug`.
+   *
+   * **Options**
+   * - `enabled?`: Whether debug logging and GL error checks are active (defaults to `false`).
+   * - `showOverlay?`: Render a small on-screen banner when an error occurs (defaults to `false`).
+   * - `prefix?`: Optional prefix shown in console logs (defaults to `"[beast-canvas]"`).
+   */
   constructor(options: DebugOptions = {}) {
     this.enabled = options.enabled ?? false;
     this.showOverlay = options.showOverlay ?? false;

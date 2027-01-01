@@ -4,7 +4,7 @@ import { ThreadGenerator } from "../animation/Thread";
 import { Matrix4 } from "../core/math/Matrix";
 import { Vector3 } from "../core/math/Vector";
 import { toVec3, Vec2Like, Vec3Like } from "../core/vecLike";
-import { Transform } from "../core/Transform";
+import { PolarOptions, Transform } from "../core/Transform";
 import type { Constraint } from "../procedural/constraints";
 import { EvaluationContext, seededNoise2D } from "../procedural/state";
 
@@ -16,6 +16,8 @@ export interface NodeOptions {
   ref?: (value: any) => unknown;
   /** Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`. */
   position?: Vec2Like | Vec3Like | (() => Vec2Like | Vec3Like);
+  /** Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`. */
+  polar?: PolarOptions;
   /** World/local X coordinate (px) or reactive getter `() => ...`. @default 0 */
   x?: SignalProp<number>;
   /** World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. @default 0 */
@@ -86,6 +88,28 @@ export class Node extends Transform {
   protected reactiveRotationZ: (() => number) | null = null;
   protected reactiveOpacity: (() => number) | null = null;
 
+  /**
+   * Creates a new `Node`.
+   *
+   * **Options**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: NodeOptions = {}) {
     super();
     this.name = options.name ?? this.constructor.name;
@@ -102,6 +126,9 @@ export class Node extends Transform {
       this.reactiveY ? 0 : typeof options.y === "number" ? options.y : basePos[1],
       this.reactiveZ ? 0 : typeof options.z === "number" ? options.z : basePos[2],
     );
+    if (options.polar !== undefined) {
+      this.polar.set(options.polar);
+    }
     const rotZOpt = options.rotationZ ?? options.rotation;
     this.reactiveRotationZ = typeof rotZOpt === "function" ? rotZOpt : null;
     this.rotation.set(

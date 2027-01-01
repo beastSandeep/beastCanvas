@@ -29,6 +29,15 @@ export class Driver<TSource = number, TTarget = TSource> {
   private mapFn?: (value: TSource, context: EvaluationContext) => TTarget;
   private targetFn: (value: TTarget, context: EvaluationContext) => void;
 
+  /**
+   * Creates a new `Driver`.
+   *
+   * **Options**
+   * - `source`: Reads the driving source value (e.g. `() => circle.position.x()`).
+   * - `map?`: Optional mathematical mapping function (e.g. `(x) => x  0.5`).
+   * - `target`: Writes the mapped value onto the target property (e.g. `(v) => rect.rotation.z(v)`).
+   * - `enabled?`: Toggle driver without removing it. Default: `true`
+   */
   constructor(options: DriverOptions<TSource, TTarget>) {
     this.sourceFn = options.source;
     this.mapFn = options.map;

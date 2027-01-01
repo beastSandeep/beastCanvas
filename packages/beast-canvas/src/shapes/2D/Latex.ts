@@ -8,7 +8,7 @@ import { AllPackages } from "mathjax-full/js/input/tex/AllPackages.js";
 import type { LiteElement, LiteNode } from "mathjax-full/js/adaptors/lite/Element.js";
 import type { MathDocument } from "mathjax-full/js/core/MathDocument.js";
 import { clamp01 } from "../../animation/easing";
-import { SignalProp } from "../../animation/signal";
+import { createNumberSignal, NumberSignal, SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
 import { Color, SolidColorInput } from "../../core/Color";
 import { GLContext } from "../../core/GLContext";
@@ -257,8 +257,8 @@ function colorToCSS(color: SolidColorInput): string {
  */
 export class Latex extends Shape {
   private _tex: SignalProp<string>;
-  fontSize: number;
-  padding: number;
+  readonly fontSize: NumberSignal<this>;
+  readonly padding: NumberSignal<this>;
   display: boolean;
 
   private canvas2d: HTMLCanvasElement | null = null;
@@ -269,14 +269,57 @@ export class Latex extends Shape {
   private logicalH = 0;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Latex`.
+   *
+   * **Options**
+   * - `tex?`: LaTeX expression string or reactive getter (`() => ...`).
+   * - `fontSize?`: Font size in pixels (`1em = 1000` MathJax SVG units). Default: `48`
+   * - `fill?`: Solid math color or reactive getter. Default: `"#cdd6f4"`
+   * - `padding?`: Padding around rendered math in pixels. Default: `16`
+   * - `display?`: Render in TeX display mode (`true`) or inline mode (`false`). Default: `true`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: LatexOptions = {}) {
     super({
       ...options,
       fill: options.fill ?? "#cdd6f4",
     });
     this._tex = options.tex ?? "E = mc^2";
-    this.fontSize = options.fontSize ?? 48;
-    this.padding = options.padding ?? 16;
+    this.fontSize = createNumberSignal<this>(options.fontSize ?? 48, this);
+    this.padding = createNumberSignal<this>(options.padding ?? 16, this);
     this.display = options.display ?? true;
   }
 
@@ -322,7 +365,7 @@ export class Latex extends Shape {
   private ensureTexture(ctx: GLContext): void {
     const rawTex = this.tex;
     const cssFill = colorToCSS(this.fill() as SolidColorInput);
-    const key = `${rawTex}|${this.fontSize}|${cssFill}|${this.padding}|${this.display ? 1 : 0}`;
+    const key = `${rawTex}|${this.fontSize()}|${cssFill}|${this.padding()}|${this.display ? 1 : 0}`;
     if (key === this.lastKey && this.texture && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -345,9 +388,9 @@ export class Latex extends Shape {
     const vbH = Math.max(1, vbParts[3] || 1000);
 
     // MathJax SVG uses 1000 units per 1em
-    const unitScale = this.fontSize / 1000;
-    this.logicalW = Math.max(12, Math.ceil(vbW * unitScale + this.padding * 2));
-    this.logicalH = Math.max(12, Math.ceil(vbH * unitScale + this.padding * 2));
+    const unitScale = this.fontSize() / 1000;
+    this.logicalW = Math.max(12, Math.ceil(vbW * unitScale + this.padding() * 2));
+    this.logicalH = Math.max(12, Math.ceil(vbH * unitScale + this.padding() * 2));
 
     // High-DPI supersampling capped safely at 4096px max texture dimension
     const dpr = Math.min(3, 4096 / Math.max(this.logicalW, this.logicalH, 1));
@@ -357,7 +400,7 @@ export class Latex extends Shape {
     c2d.setTransform(1, 0, 0, 1, 0, 0);
     c2d.clearRect(0, 0, this.canvas2d.width, this.canvas2d.height);
     c2d.scale(dpr, dpr);
-    c2d.translate(this.padding, this.padding);
+    c2d.translate(this.padding(), this.padding());
     c2d.scale(unitScale, unitScale);
     c2d.translate(-vbX, -vbY);
 

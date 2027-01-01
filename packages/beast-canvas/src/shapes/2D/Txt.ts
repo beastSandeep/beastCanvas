@@ -1,5 +1,5 @@
 import { clamp01, Easing, EasingFn, lerp } from "../../animation/easing";
-import { CallableSignal, Signal, SignalProp } from "../../animation/signal";
+import { CallableSignal, createNumberSignal, NumberSignal, Signal, SignalProp } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
 import {
   Color,
@@ -200,12 +200,12 @@ export class Txt extends Shape {
    */
   readonly text: CallableSignal<string, this>;
   private reactiveText: (() => string) | null = null;
-  fontSize: number;
+  readonly fontSize: NumberSignal<this>;
   fontWeight: number | string;
   fontFamily: string;
-  lineHeight: number;
+  readonly lineHeight: NumberSignal<this>;
   textAlign: CanvasTextAlign;
-  padding: number;
+  readonly padding: NumberSignal<this>;
   anchorX: number;
   anchorY: number;
   private _fillOpacity: SignalProp<number>;
@@ -220,6 +220,58 @@ export class Txt extends Shape {
   private logicalH = 0;
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Txt`.
+   *
+   * **Options**
+   * - `text?`: Text string or reactive getter (`() => \`r = ${radius().toFixed(2)}\``).
+   * - `fontSize?`: Font size in CSS pixels (defaults to `48`).
+   * - `fontWeight?`: Font weight (defaults to `700`).
+   * - `fontFamily?`: Font family (defaults to `"Inter, Roboto, system-ui, sans-serif"`).
+   * - `fontUrl?`: Optional custom font URL (`.woff2`, `.woff`, `.ttf`, `.otf`) auto-loaded via `FontFace`.
+   * - `lineHeight?`: Line-height multiplier for multi-line `\n` text (defaults to `1.25`).
+   * - `textAlign?`: Horizontal text alignment for multi-line text (defaults to `"center"`).
+   * - `fill?`: Solid color, `Color.linear(...)` / `Color.radial(...)` gradient, or reactive getter (`() => ...`). Defaults to `"#ffffff"`.
+   * - `padding?`: Padding around text in pixels (defaults to `12`).
+   * - `anchorY?`: Vertical anchor (`0` = center, `-1` = bottom edge at `y = 0`, `1` = top edge at `y = 0`).
+   * - `anchorX?`: Horizontal anchor (`0` = center, `-1` = left edge at `x = 0`, `1` = right edge at `x = 0`).
+   * - `fillOpacity?`: Independent fill opacity (`0..1`, defaults to `1`). Useful for stroke-then-fill reveals.
+   * - `strokeProgress?`: Progressive stroke reveal (`0..1`, defaults to `1`). Draws text outline left-to-right.
+   * - `writeProgress?`: Staggered per-letter Manim `Write()` progress (`0..1`, defaults to `1`). Each letter draws its stroke (0%→70%), then fades the stroke out while bringing the fill in (70%→100%) with a slight left-to-right start offset.
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: TxtOptions = {}) {
     super(options);
     const optText = options.text ?? "Text";
@@ -233,12 +285,12 @@ export class Txt extends Shape {
     this.text = new Signal<string>(initialText, (_a, b, t) =>
       t >= 1 ? b : b.slice(0, Math.floor(clamp01(t) * b.length)),
     ).accessor(this);
-    this.fontSize = options.fontSize ?? 48;
+    this.fontSize = createNumberSignal<this>(options.fontSize ?? 48, this);
     this.fontWeight = options.fontWeight ?? 700;
     this.fontFamily = options.fontFamily ?? "Inter, Roboto, system-ui, sans-serif";
-    this.lineHeight = options.lineHeight ?? 1.25;
+    this.lineHeight = createNumberSignal<this>(options.lineHeight ?? 1.25, this);
     this.textAlign = options.textAlign ?? "center";
-    this.padding = options.padding ?? 12;
+    this.padding = createNumberSignal<this>(options.padding ?? 12, this);
     this.anchorX = options.anchorX ?? 0;
     this.anchorY = options.anchorY ?? 0;
     this._fillOpacity = options.fillOpacity ?? 1;
@@ -355,10 +407,10 @@ export class Txt extends Shape {
 
     const measureCanvas = this.canvas2d ?? document.createElement("canvas");
     const c2d = measureCanvas.getContext("2d");
-    const font = `${this.fontWeight} ${this.fontSize}px ${this.fontFamily}`;
+    const font = `${this.fontWeight} ${this.fontSize()}px ${this.fontFamily}`;
     if (c2d) c2d.font = font;
 
-    const widths = chars.map((ch) => (c2d ? c2d.measureText(ch).width : this.fontSize * 0.6));
+    const widths = chars.map((ch) => (c2d ? c2d.measureText(ch).width : this.fontSize() * 0.6));
     const totalW = widths.reduce((sum, w) => sum + w, 0);
     let cursor = -totalW * 0.5;
 
@@ -372,12 +424,12 @@ export class Txt extends Shape {
         x: this.position.x() + cx,
         y: this.position.y(),
         z: this.position.z(),
-        fontSize: this.fontSize,
+        fontSize: this.fontSize(),
         fontWeight: this.fontWeight,
         fontFamily: this.fontFamily,
         fill: this.fill() as SolidColorInput,
         stroke: this.stroke(),
-        strokeWidth: this.strokeWidth,
+        strokeWidth: this.strokeWidth(),
         padding: 4,
       });
     });
@@ -389,11 +441,11 @@ export class Txt extends Shape {
     const fillKey = fillCacheKey(rawFill);
     const strokeFallbackCSS =
       rawFill instanceof Gradient ? rgbaToCSS(rawFill.stops[0].color) : colorToCSS(rawFill);
-    const cssStroke = this.strokeWidth > 0 ? colorToCSS(this.stroke()) : "";
+    const cssStroke = this.strokeWidth() > 0 ? colorToCSS(this.stroke()) : "";
     const fillOp = Math.max(0, Math.min(1, this.fillOpacity));
     const strokeProg = Math.max(0, Math.min(1, this.strokeProgress));
     const writeProg = Math.max(0, Math.min(1, this.writeProgress));
-    const key = `${fontRevision}|${str}|${this.fontSize}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight}|${this.textAlign}|${fillKey}|${cssStroke}|${this.strokeWidth}|${this.padding}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
+    const key = `${fontRevision}|${str}|${this.fontSize()}|${this.fontWeight}|${this.fontFamily}|${this.lineHeight()}|${this.textAlign}|${fillKey}|${cssStroke}|${this.strokeWidth()}|${this.padding()}|${fillOp.toFixed(3)}|${strokeProg.toFixed(3)}|${writeProg.toFixed(3)}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -402,7 +454,7 @@ export class Txt extends Shape {
     if (!c2d) return;
 
     const scale = 2;
-    const font = `${this.fontWeight} ${this.fontSize}px ${this.fontFamily}`;
+    const font = `${this.fontWeight} ${this.fontSize()}px ${this.fontFamily}`;
     c2d.font = font;
 
     const lines = (str || " ").split("\n");
@@ -411,9 +463,9 @@ export class Txt extends Shape {
       maxW = Math.max(maxW, c2d.measureText(line || " ").width);
     }
 
-    const lineStep = this.fontSize * this.lineHeight;
-    const strokePad = this.strokeWidth > 0 ? this.strokeWidth : 0;
-    const pad = this.padding + strokePad;
+    const lineStep = this.fontSize() * this.lineHeight();
+    const strokePad = this.strokeWidth() > 0 ? this.strokeWidth() : 0;
+    const pad = this.padding() + strokePad;
     this.logicalW = Math.max(4, Math.ceil(maxW + pad * 2));
     this.logicalH = Math.max(4, Math.ceil(lines.length * lineStep + pad * 2));
 
@@ -454,9 +506,9 @@ export class Txt extends Shape {
 
         const lagSpan = totalChars <= 1 ? 0 : 0.55;
         const charSpan = 1 - lagSpan;
-        const perimeter = this.fontSize * 6.5;
+        const perimeter = this.fontSize() * 6.5;
         const activeStrokeColor = cssStroke || strokeFallbackCSS;
-        const activeStrokeWidth = this.strokeWidth > 0 ? this.strokeWidth : Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+        const activeStrokeWidth = this.strokeWidth() > 0 ? this.strokeWidth() : Math.max(0.9, Math.min(2.2, this.fontSize() * 0.016));
 
         c2d.save();
         c2d.textAlign = "left";
@@ -502,16 +554,16 @@ export class Txt extends Shape {
         return;
       }
 
-      if (this.strokeWidth > 0 && strokeProg > 0.001) {
+      if (this.strokeWidth() > 0 && strokeProg > 0.001) {
         c2d.save();
         c2d.globalAlpha = 1;
-        c2d.lineWidth = this.strokeWidth * 2;
+        c2d.lineWidth = this.strokeWidth() * 2;
         c2d.lineJoin = "round";
         c2d.lineCap = "round";
         c2d.strokeStyle = cssStroke;
         if (strokeProg < 0.999) {
           // Trace each glyph's outline progressively like a pen (Manim-style stroke draw)
-          const perimeter = this.fontSize * 6.5;
+          const perimeter = this.fontSize() * 6.5;
           c2d.setLineDash([perimeter * strokeProg, perimeter]);
           c2d.lineDashOffset = 0;
         }
@@ -584,8 +636,8 @@ export class Txt extends Shape {
     ease: EasingFn = Easing.easeInOutCubic,
   ): ThreadGenerator {
     if (nextText !== undefined) this.text(nextText);
-    if (this.strokeWidth <= 0) {
-      this.strokeWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    if (this.strokeWidth() <= 0) {
+      this.strokeWidth(Math.max(0.9, Math.min(2.2, this.fontSize() * 0.016)));
     }
     const prevOpacity = this.opacity();
     this.opacity(prevOpacity || 1);
@@ -603,8 +655,8 @@ export class Txt extends Shape {
 
   /** Fluent reverse Manim-style erase animation right on the `Txt` instance. */
   *unwrite(duration = 0.9, ease: EasingFn = Easing.easeInOutCubic): ThreadGenerator {
-    if (this.strokeWidth <= 0) {
-      this.strokeWidth = Math.max(0.9, Math.min(2.2, this.fontSize * 0.016));
+    if (this.strokeWidth() <= 0) {
+      this.strokeWidth(Math.max(0.9, Math.min(2.2, this.fontSize() * 0.016)));
     }
     let elapsed = 0;
     while (elapsed < duration) {

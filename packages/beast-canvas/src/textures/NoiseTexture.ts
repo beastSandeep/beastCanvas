@@ -342,6 +342,37 @@ export class NoiseTexture extends ProceduralTexture {
   readonly roughness: NumberSignal<this>;
   readonly distortion: NumberSignal<this>;
 
+  /**
+   * Creates a new `NoiseTexture`.
+   *
+   * **Options**
+   * - `type?`: Blender 4.x noise algorithm. Default: `"fbm"`
+   * - `w?`: Blender's `W` evolution coordinate (morphs noise in place). Default: `0`
+   * - `detail?`: Fractional fractal detail count (`0..15`, matching Blender's Detail slider). `0` = base octave only, `1` = base + 1 octave, `5.2` = base + 5 full + 0.2 of the 6th. Default: `2`
+   * - `octaves?`: Alias for `detail`.
+   * - `lacunarity?`: Frequency multiplier per octave. Default: `2.0`
+   * - `roughness?`: Amplitude multiplier per octave (`0..1`, Blender's Roughness). Default: `0.5`
+   * - `gain?`: Alias for `roughness`.
+   * - `distortion?`: 3D domain-warp distortion strength (matches Blender's Distortion slider). Default: `0`
+   * - `normalize?`: Normalize fractal output into `[0..1]` (matches Blender 4.x's Normalize checkbox). Default: `true`
+   * - `colorOutput?`: Optional RGB 3-channel noise output (like Blender's `Color` socket). Default: `false`
+   * - `colorA?`: Optional tint for low values (`0`).
+   * - `colorB?`: Optional tint for high values (`1`).
+   *
+   * **Inherited from `BaseProceduralTextureOptions`**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: NoiseTextureOptions = {}) {
     super(options);
     this._type = options.type ?? "fbm";

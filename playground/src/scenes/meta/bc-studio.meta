@@ -1,7 +1,7 @@
 {
   "version": 1,
   "shared": {
-    "background": "#141414",
+    "background": "#050505",
     "size": [
       1920,
       1080
@@ -89,7 +89,10 @@
     "pause": true
   },
   "scenes": {
-    "beast-canvas-logo": {
+    "happy-new-year-2027": {
+      "timeEvents": {}
+    },
+    "grid-showcase": {
       "timeEvents": {}
     }
   }

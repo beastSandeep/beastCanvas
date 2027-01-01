@@ -63,6 +63,21 @@ export class ParticleForceField {
   boxSize: [number, number, number];
   enabled: boolean;
 
+  /**
+   * Creates a new `ParticleForceField`.
+   *
+   * **Options**
+   * - `kind`: Force behavior type.
+   * - `position?`: Optional world-space center `[x, y, z]`. Default: `[0, 0, 0]`
+   * - `target?`: Optional scene `Node` / `Null` whose world position drives this force automatically.
+   * - `direction?`: Direction vector for `"vortex"` (axis), `"gravity"`, or `"wind"`. Default: `[0, 1, 0]`
+   * - `strength?`: Force intensity multiplier. Default: `120`
+   * - `radius?`: Influence radius in world units (0 = infinite / global force). Default: `420`
+   * - `falloff?`: Attenuation exponent (`1` = linear, `2` = smooth inverse square). Default: `1.5`
+   * - `boxSize?`: Box half-extents for `"boxBounds"` (defaults to `radius`).
+   * - `enabled?`: Toggle this force field on/off without removing it. Default: `true`
+   * - `name?`: Optional human-readable name.
+   */
   constructor(options: ParticleForceFieldOptions) {
     this.kind = options.kind;
     this.name = options.name ?? options.kind;

@@ -44,6 +44,17 @@ export class Cloth {
   gravity: [number, number, number] = [0, -320, 0];
   wind: [number, number, number] = [0, 0, 0];
 
+  /**
+   * Creates a new `Cloth`.
+   *
+   * **Options**
+   * - `rows?`: Grid rows. Default: `12`
+   * - `cols?`: Grid columns. Default: `16`
+   * - `spacing?`: Rest spacing between adjacent cloth nodes. Default: `26`
+   * - `damping?`: Velocity damping factor (`0.95..0.999`). Default: `0.985`
+   * - `iterations?`: Constraint solver iterations per step. Default: `4`
+   * - `pinTopRow?`: Pin the top row automatically. Default: `true`
+   */
   constructor(options: ClothOptions = {}) {
     this.rows = Math.max(2, Math.round(options.rows ?? 12));
     this.cols = Math.max(2, Math.round(options.cols ?? 16));

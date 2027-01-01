@@ -32,6 +32,23 @@ export class GLContext {
   /** Optional callback fired when the GPU context is restored. */
   onContextRestored?: () => void;
 
+  /**
+   * Creates a new `GLContext`.
+   *
+   * **Options**
+   * - `dpr?`: Device pixel ratio multiplier (defaults to window.devicePixelRatio).
+   *
+   * **Inherited from `lib.dom.d`**
+   * - `alpha?`
+   * - `antialias?`
+   * - `depth?`
+   * - `desynchronized?`
+   * - `failIfMajorPerformanceCaveat?`
+   * - `powerPreference?`
+   * - `premultipliedAlpha?`
+   * - `preserveDrawingBuffer?`
+   * - `stencil?`
+   */
   constructor(target: HTMLCanvasElement | string, options: GLContextOptions = {}) {
     const canvas =
       typeof target === "string"

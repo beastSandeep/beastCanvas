@@ -88,6 +88,22 @@ export class Effect {
   opacity?: number;
   applyFn?: (item: ItemState, strength: number, context: EffectContext) => void;
 
+  /**
+   * Creates a new `Effect`.
+   *
+   * **Options**
+   * - `field?`: Optional field controlling per-item influence `[0..1]`. When omitted, full strength `1` is used.
+   * - `strength?`: Global effect multiplier. Default: `1`
+   * - `blend?`: Blending mode applied when combining with previous effects. Default: `"replace"`
+   * - `blendFn?`: Optional custom blend function when `blend === "custom"`.
+   * - `enabled?`: Whether this effect is active. Default: `true`
+   * - `position?`
+   * - `rotation?`
+   * - `scale?`
+   * - `color?`
+   * - `opacity?`
+   * - `apply?`: Custom per-item effect callback receiving evaluated `item`, field `strength`, and `context`.
+   */
   constructor(options: EffectOptions = {}) {
     this.field = options.field ?? null;
     this.strength = options.strength ?? 1;

@@ -39,6 +39,16 @@ export class DualBackendCompositor {
   private logicalH: number;
   private dpr: number;
 
+  /**
+   * Creates a new `DualBackendCompositor`.
+   *
+   * **Options**
+   * - `width?`: Logical width in CSS pixels. Default: `1280`
+   * - `height?`: Logical height in CSS pixels. Default: `720`
+   * - `dpr?`: Device pixel ratio multiplier. Default: `window.devicePixelRatio || 1`
+   * - `enableWebGPU?`: Attempt to initialize a secondary WebGPU canvas alongside WebGL2 when supported. Default: `true`
+   * - `webgpu?`: Optional WebGPU context options.
+   */
   constructor(options: DualBackendCompositorOptions = {}) {
     this.logicalW = Math.max(1, Math.round(options.width ?? 1280));
     this.logicalH = Math.max(1, Math.round(options.height ?? 720));

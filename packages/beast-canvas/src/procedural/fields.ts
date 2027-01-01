@@ -128,6 +128,19 @@ export class CircleField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `CircleField`.
+   *
+   * **Options**
+   * - `radius?`: Outer influence radius in world units. Default: `200`
+   * - `innerRadius?`: Optional inner radius where influence stays at `1.0`. Default: `0`
+   * - `is3D?`: When `true`, measures distance in 3D `(x, y, z)`; otherwise planar `(x, y)`. Default: `false`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: CircleFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -180,6 +193,20 @@ export class BoxField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `BoxField`.
+   *
+   * **Options**
+   * - `width?`: Box width in world units. Default: `240`
+   * - `height?`: Box height in world units. Default: `240`
+   * - `depth?`: Optional box depth (`0` for 2D planar check). Default: `0`
+   * - `feather?`: Soft edge feather width in world units. Default: `40`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: BoxFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -233,6 +260,19 @@ export class LineField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `LineField`.
+   *
+   * **Options**
+   * - `from?`: Segment start point in local/world space. Default: `{ x: -200, y: 0, z: 0 }`
+   * - `to?`: Segment end point in local/world space. Default: `{ x: 200, y: 0, z: 0 }`
+   * - `radius?`: Influence radius around the line segment. Default: `120`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: LineFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -282,6 +322,18 @@ export class GradientField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `GradientField`.
+   *
+   * **Options**
+   * - `angle?`: Gradient direction angle in degrees (`0` = +X left-to-right). Default: `0`
+   * - `length?`: Span length in world units across which influence ramps `0 → 1`. Default: `600`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: GradientFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -356,6 +408,27 @@ export class NoiseField implements Field {
   plane: "xy" | "xz";
   private falloffFn: FalloffFn;
 
+  /**
+   * Creates a new `NoiseField`.
+   *
+   * **Options**
+   * - `scale?`: Spatial frequency scale (smaller = broader waves). Default: `0.004`
+   * - `speed?`: Temporal animation speed. Default: `0.35`
+   * - `animate?`: Enable or freeze temporal animation. Default: `true`
+   * - `loopPeriod?`: Seamless circular loop duration in seconds (`0` = infinite scroll). Default: `0`
+   * - `offset?`: Domain offset shifting the noise pattern. Default: `{ x: 0, y: 0, z: 0 }`
+   * - `octaves?`: FBM octaves (`1..8`). Default: `3`
+   * - `lacunarity?`: Frequency multiplier per octave. Default: `2.02`
+   * - `persistence?`: Amplitude decay per octave (`0..1`). Default: `0.5`
+   * - `seed?`: Deterministic PRNG seed. Default: `1337`
+   * - `ridge?`: Ridge multifractal shaping (`1 - |2n - 1|`) for sharp crests. Default: `false`
+   * - `bias?`: Additive brightness bias before clamping (`-1..1`). Default: `0`
+   * - `contrast?`: Contrast power curve (`1` = neutral). Default: `1`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `plane?`: Sampling plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"linear"`
+   */
   constructor(options: NoiseFieldOptions = {}) {
     this.scale = options.scale ?? 0.004;
     this.speed = options.speed ?? 0.35;
@@ -438,6 +511,22 @@ export class WaveField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `WaveField`.
+   *
+   * **Options**
+   * - `mode?`: Wave propagation mode (`"radial"` ripple or `"linear"` traveling wave). Default: `"radial"`
+   * - `wavelength?`: Wavelength in world units. Default: `180`
+   * - `speed?`: Wave speed in cycles per second. Default: `1.2`
+   * - `angle?`: Linear wave direction in degrees (ignored when `mode === "radial"`). Default: `0`
+   * - `dampingRadius?`: Optional damping radius (`0` = infinite wave). Default: `0`
+   * - `plane?`: Sampling plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: WaveFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -490,6 +579,18 @@ export class CurveField implements Field {
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Creates a new `CurveField`.
+   *
+   * **Options**
+   * - `points`: Ordered polyline control points defining the curve.
+   * - `radius?`: Influence radius around the curve. Default: `100`
+   * - `target?`: Optional scene node (`Null` or shape) whose transform drives this field.
+   * - `position?`: Static origin offset when `target` is omitted (or local offset relative to `target`).
+   * - `falloff?`: Falloff curve preset or custom function. Default: `"smooth"`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `strength?`: Global strength multiplier. Default: `1`
+   */
   constructor(options: CurveFieldOptions) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
@@ -550,6 +651,16 @@ export class CustomField implements Field {
   strength: number;
   private falloffFn: FalloffFn;
 
+  /**
+   * Creates a new `CustomField`.
+   *
+   * **Options**
+   * - `sample`: User-defined mathematical field sampler (typically returning `[0, 1]`).
+   * - `clamp?`: Clamp result to `[0, 1]`. Default: `true`
+   * - `invert?`: Invert output (`1 - value`). Default: `false`
+   * - `falloff?`: Optional falloff curve applied after sampling. Default: `"linear"`
+   * - `strength?`: Strength multiplier. Default: `1`
+   */
   constructor(options: CustomFieldOptions) {
     this.sampler = options.sample;
     this.clamp = options.clamp ?? true;

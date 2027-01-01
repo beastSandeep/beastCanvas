@@ -363,6 +363,33 @@ export class PerlinNoiseTexture extends ProceduralTexture {
   private _colorBRGBA: [number, number, number, number] = [1, 1, 1, 1];
   private _gpu: PerlinGPUState | null = null;
 
+  /**
+   * Creates a new `PerlinNoiseTexture`.
+   *
+   * **Options**
+   * - `octaves?`: Number of FBM octaves (`1..8`). Default: `4`
+   * - `detail?`: Blender-style continuous detail (`0..8`, overrides `octaves` with smooth fractional octave blend).
+   * - `w?`: Blender-style 4D/time `W` coordinate offset (animatable via `yield tex.w(...)`). Default: `0`
+   * - `lacunarity?`: Frequency multiplier between consecutive octaves. Default: `2.02`
+   * - `roughness?`: Amplitude persistence between consecutive octaves (`0..1`). Default: `0.5`
+   * - `distortion?`: Subtle UV domain distortion amount for flowing smoke/liquid look. Default: `0`
+   * - `colorA?`: Optional low-value color (enables color ramp mapping when paired with `colorB`).
+   * - `colorB?`: Optional high-value color (enables color ramp mapping when paired with `colorA`).
+   *
+   * **Inherited from `BaseProceduralTextureOptions`**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: PerlinNoiseTextureOptions = {}) {
     // Default to 256×256 (4× faster than 512×512; bilinear filtering keeps smooth noise crisp)
     super({ width: 256, height: 256, ...options });

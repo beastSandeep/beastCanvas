@@ -113,6 +113,34 @@ export class BrickTexture extends ProceduralTexture {
   private _colorB: SolidColorInput;
   private _mortarColor: SolidColorInput;
 
+  /**
+   * Creates a new `BrickTexture`.
+   *
+   * **Options**
+   * - `rowOffset?`: Horizontal offset fraction for alternating rows (`0..1`). Default: `0.5`
+   * - `squash?`: Width multiplier on alternating rows. Default: `1`
+   * - `brickWidth?`: Brick width in UV cell units. Default: `0.5`
+   * - `rowHeight?`: Row height in UV cell units. Default: `0.25`
+   * - `mortarSize?`: Mortar thickness (`0..0.2`). Default: `0.02`
+   * - `mortarSmooth?`: Mortar edge softness (`0..1`). Default: `0.1`
+   * - `colorA?`: First brick color (defaults to white).
+   * - `colorB?`: Second brick color (defaults to light gray).
+   * - `mortarColor?`: Mortar color (defaults to black so mortar cuts out cleanly in masks).
+   *
+   * **Inherited from `BaseProceduralTextureOptions`**
+   * - `width?`: Backing-store width in pixels. Default: `512`
+   * - `height?`: Backing-store height in pixels. Default: `512`
+   * - `scale?`: Pattern frequency/scale multiplier. Default: `6`
+   * - `seed?`: Deterministic seed offset. Default: `0`
+   * - `offset?`: UV translation offset `[x, y]`. Default: `[0, 0]`
+   * - `speed?`: Animation speed multiplier (`0` = static, cached after first render). Default: `0`
+   * - `contrast?`: Output contrast multiplier around `0.5`. Default: `1`
+   * - `brightness?`: Output brightness additive offset. Default: `0`
+   * - `threshold?`: Optional smoothstep threshold in `[0..1]`; omit or set `< 0` for raw continuous values.
+   * - `softness?`: Edge softness around `threshold`. Default: `0.15`
+   * - `invert?`: Invert output (`1 - v`). Default: `false`
+   * - `wrap?`: WebGL2 texture wrap mode when sampled. Default: `"repeat"`
+   */
   constructor(options: BrickTextureOptions = {}) {
     super(options);
     this._rowOffset = options.rowOffset ?? 0.5;

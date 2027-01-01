@@ -44,6 +44,21 @@ export class Texture2D {
   private flipY: boolean;
   private mipmaps: boolean;
 
+  /**
+   * Creates a new `Texture2D`.
+   *
+   * **Options**
+   * - `source?`: Pixel source to upload immediately on creation.
+   * - `data?`: Raw byte array upload (requires `width` and `height`).
+   * - `width?`
+   * - `height?`
+   * - `minFilter?`: Minification filter (defaults to `"linear"`).
+   * - `magFilter?`: Magnification filter (defaults to `"linear"`).
+   * - `wrapS?`: Horizontal wrap mode (defaults to `"clamp"`).
+   * - `wrapT?`: Vertical wrap mode (defaults to `"clamp"`).
+   * - `flipY?`: Flip Y axis on upload so image top matches UV `y = 1` (defaults to `true`).
+   * - `mipmaps?`: Generate mipmaps automatically after upload (defaults to `false`).
+   */
   constructor(
     private ctx: GLContext,
     options: Texture2DOptions = {},

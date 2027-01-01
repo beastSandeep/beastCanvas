@@ -40,6 +40,16 @@ export class Framebuffer {
 
   readonly maxSamples: number;
 
+  /**
+   * Creates a new `Framebuffer`.
+   *
+   * **Options**
+   * - `width`: Backing-store width in physical pixels.
+   * - `height`: Backing-store height in physical pixels.
+   * - `samples?`: MSAA sample count (`0` = single-sample non-MSAA FBO, `2`/`4`/`8` = multisampled). Automatically clamped to the GPU's `gl.MAX_SAMPLES`.
+   * - `depth?`: Include a 24-bit depth attachment for 3D occlusion (defaults to `true`).
+   * - `linear?`: Texture filtering for single-sample FBO (`gl.LINEAR` if true, `gl.NEAREST` if false). Defaults to `true`.
+   */
   constructor(
     private ctx: GLContext,
     options: FramebufferOptions,

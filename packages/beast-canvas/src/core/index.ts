@@ -1,6 +1,7 @@
 export { Vector4, Vector3, Vector2 } from "./math/Vector";
 export { Matrix4 } from "./math/Matrix";
-export { Transform } from "./Transform";
+export { cartesianToPolar, polarToCartesian, Transform } from "./Transform";
+export type { PolarAccessor, PolarCoords, PolarOptions } from "./Transform";
 export {
   isVec2Like,
   isVec3Like,

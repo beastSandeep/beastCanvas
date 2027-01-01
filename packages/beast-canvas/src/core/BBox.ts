@@ -129,26 +129,36 @@ export class BBox {
       ]);
     }
 
+    const readNum = (v: unknown): number | undefined =>
+      typeof v === "number" ? v : typeof v === "function" ? (v as () => number)() : undefined;
+    const sw = readNum(shape.width);
+    const sh = readNum(shape.height);
+    const sRad = readNum(shape.radius);
+    const sTube = readNum(shape.tube);
+    const sRadTop = readNum(shape.radiusTop);
+    const sRadBot = readNum(shape.radiusBottom);
+    const sSize = readNum(shape.size);
+
     // Handle 2D/3D primitives
     let hw = 55;
     let hh = 55;
-    if (typeof shape.width === "number" && typeof shape.height === "number") {
-      hw = shape.width * 0.5;
-      hh = shape.height * 0.5;
-    } else if (typeof shape.radius === "number" && typeof shape.tube === "number") {
+    if (sw !== undefined && sh !== undefined) {
+      hw = sw * 0.5;
+      hh = sh * 0.5;
+    } else if (sRad !== undefined && sTube !== undefined) {
       // Torus outer extent
-      hw = shape.radius + shape.tube;
-      hh = shape.radius + shape.tube;
-    } else if (typeof shape.radiusBottom === "number" && typeof shape.height === "number") {
+      hw = sRad + sTube;
+      hh = sRad + sTube;
+    } else if (sRadBot !== undefined && sh !== undefined) {
       // Cylinder / Cone
-      hw = Math.max(shape.radiusTop ?? 0, shape.radiusBottom);
-      hh = shape.height * 0.5;
-    } else if (typeof shape.radius === "number") {
-      hw = shape.radius;
-      hh = shape.radius;
-    } else if (typeof shape.size === "number") {
-      hw = shape.size * 0.5;
-      hh = shape.size * 0.5;
+      hw = Math.max(sRadTop ?? 0, sRadBot);
+      hh = sh * 0.5;
+    } else if (sRad !== undefined) {
+      hw = sRad;
+      hh = sRad;
+    } else if (sSize !== undefined) {
+      hw = sSize * 0.5;
+      hh = sSize * 0.5;
     }
 
     return BBox.fromCenter(cx, cy, hw * 2 * sx, hh * 2 * sy);
@@ -217,42 +227,51 @@ export class BBox {
           if (py > maxY) maxY = py;
           if (pz > maxZ) maxZ = pz;
         }
-      } else if (
-        typeof shape.width === "number" &&
-        typeof shape.height === "number" &&
-        typeof shape.depth === "number"
-      ) {
-        minX = -shape.width * 0.5; maxX = shape.width * 0.5;
-        minY = -shape.height * 0.5; maxY = shape.height * 0.5;
-        minZ = -shape.depth * 0.5; maxZ = shape.depth * 0.5;
-      } else if (typeof shape.width === "number" && typeof shape.height === "number") {
-        minX = -shape.width * 0.5; maxX = shape.width * 0.5;
-        minY = -shape.height * 0.5; maxY = shape.height * 0.5;
-      } else if (typeof shape.radius === "number" && typeof shape.tube === "number") {
-        const outer = shape.radius + shape.tube;
-        minX = -outer; maxX = outer;
-        minY = -outer; maxY = outer;
-        minZ = -shape.tube; maxZ = shape.tube;
-      } else if (typeof shape.radiusBottom === "number" && typeof shape.height === "number") {
-        const r = Math.max(shape.radiusTop ?? 0, shape.radiusBottom);
-        minX = -r; maxX = r;
-        minY = -shape.height * 0.5; maxY = shape.height * 0.5;
-        minZ = -r; maxZ = r;
-      } else if (typeof shape.radius === "number") {
-        // Sphere (or Circle when 2D — Z depth gives tight 3D sphere bounds)
-        minX = -shape.radius; maxX = shape.radius;
-        minY = -shape.radius; maxY = shape.radius;
-        minZ = -shape.radius; maxZ = shape.radius;
-      } else if (typeof shape.size === "number") {
-        const hs = shape.size * 0.5;
-        minX = -hs; maxX = hs;
-        minY = -hs; maxY = hs;
-        minZ = -hs; maxZ = hs;
-      } else if (typeof shape.getHalfSize === "function") {
-        const [hw, hh] = shape.getHalfSize();
-        if (hw > 0 || hh > 0) {
-          minX = -hw; maxX = hw;
-          minY = -hh; maxY = hh;
+      } else {
+        const readNum = (v: unknown): number | undefined =>
+          typeof v === "number" ? v : typeof v === "function" ? (v as () => number)() : undefined;
+        const sw = readNum(shape.width);
+        const sh = readNum(shape.height);
+        const sd = readNum(shape.depth);
+        const sRad = readNum(shape.radius);
+        const sTube = readNum(shape.tube);
+        const sRadTop = readNum(shape.radiusTop);
+        const sRadBot = readNum(shape.radiusBottom);
+        const sSize = readNum(shape.size);
+
+        if (sw !== undefined && sh !== undefined && sd !== undefined) {
+          minX = -sw * 0.5; maxX = sw * 0.5;
+          minY = -sh * 0.5; maxY = sh * 0.5;
+          minZ = -sd * 0.5; maxZ = sd * 0.5;
+        } else if (sw !== undefined && sh !== undefined) {
+          minX = -sw * 0.5; maxX = sw * 0.5;
+          minY = -sh * 0.5; maxY = sh * 0.5;
+        } else if (sRad !== undefined && sTube !== undefined) {
+          const outer = sRad + sTube;
+          minX = -outer; maxX = outer;
+          minY = -outer; maxY = outer;
+          minZ = -sTube; maxZ = sTube;
+        } else if (sRadBot !== undefined && sh !== undefined) {
+          const r = Math.max(sRadTop ?? 0, sRadBot);
+          minX = -r; maxX = r;
+          minY = -sh * 0.5; maxY = sh * 0.5;
+          minZ = -r; maxZ = r;
+        } else if (sRad !== undefined) {
+          // Sphere (or Circle when 2D — Z depth gives tight 3D sphere bounds)
+          minX = -sRad; maxX = sRad;
+          minY = -sRad; maxY = sRad;
+          minZ = -sRad; maxZ = sRad;
+        } else if (sSize !== undefined) {
+          const hs = sSize * 0.5;
+          minX = -hs; maxX = hs;
+          minY = -hs; maxY = hs;
+          minZ = -hs; maxZ = hs;
+        } else if (typeof shape.getHalfSize === "function") {
+          const [hw, hh] = shape.getHalfSize();
+          if (hw > 0 || hh > 0) {
+            minX = -hw; maxX = hw;
+            minY = -hh; maxY = hh;
+          }
         }
       }
 

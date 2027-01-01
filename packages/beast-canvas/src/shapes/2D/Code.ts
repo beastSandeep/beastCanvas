@@ -1,4 +1,5 @@
 import { clamp01, Easing, EasingFn } from "../../animation/easing";
+import { createNumberSignal, NumberSignal } from "../../animation/signal";
 import { ThreadGenerator } from "../../animation/Thread";
 import { GLContext } from "../../core/GLContext";
 import { Matrix4 } from "../../core/math/Matrix";
@@ -118,10 +119,10 @@ function tokenizeLine(line: string): { text: string; color: string }[] {
  */
 export class Code extends Shape {
   code: string;
-  fontSize: number;
-  lineHeight: number;
+  readonly fontSize: NumberSignal<this>;
+  readonly lineHeight: NumberSignal<this>;
   fontFamily: string;
-  padding: number;
+  readonly padding: NumberSignal<this>;
 
   private canvas2d: HTMLCanvasElement | null = null;
   private tex: WebGLTexture | null = null;
@@ -132,26 +133,70 @@ export class Code extends Shape {
   private lineWidths: number[] = [];
   private mvp = new Matrix4();
 
+  /**
+   * Creates a new `Code`.
+   *
+   * **Options**
+   * - `code?`
+   * - `fontSize?`
+   * - `lineHeight?`
+   * - `fontFamily?`
+   * - `padding?`
+   *
+   * **Inherited from `ShapeOptions`**
+   * - `blendMode?`: Composite blend mode used when drawing this shape. Default: `"normal"`
+   * - `composite?`: Alias for `blendMode` matching Canvas2D `globalCompositeOperation` terminology.
+   * - `fillTexture?`: Optional 2D surface texture (`Textures.marble()`, canvas, or image) applied to `Rect`, `Circle`, or `Txt`.
+   * - `fillTextureRepeat?`: Optional UV repeat tiling `[rx, ry]` for `fillTexture`. Default: `[1, 1]`
+   * - `mask?`: Optional mask texture or shape whose alpha/luminance clips this shape via WebGL2 FBO masking.
+   * - `maskChannel?`: Which channel to sample from `mask` (defaults to `"alpha"` for `Shape` and `"luma"` for textures).
+   * - `invertMask?`: When `true`, cuts a hole using the mask instead of clipping inside it. Default: `false`
+   * - `shaders?`: Custom GLSL fragment shader string or `{ fragment, uniforms }` applied to this shape.
+   * - `viewMode?`: Per-object 3D view mode override (`null` inherits global `renderer.viewMode`). - `"solid"` — Blinn-Phong lit shading - `"solid-wire"` — shaded solid + crisp wireframe overlay - `"wireframe"` — edge mesh only (quad-only on `Cube` & `Cylinder`) - `"vertex"` — vertex point cloud - `"normals"` — RGB surface normal debug view
+   * - `material?`: Optional 3D `Material` holding PBR/Phong texture maps (`albedoMap`, `normalMap`, `roughnessMap`, `metalnessMap`, `aoMap`, `emissiveMap`, `specularMap`, `alphaMap`).
+   * - `fill?`: Solid color (`"#38bdf8"`, `"rgb(56,189,248)"`), `Color.linear(...)`, `Color.radial(...)`, a `ProceduralTexture` / `Texture2D`, or reactive getter `() => Color.lerp(...)`.
+   * - `stroke?`: Border / outline color or reactive getter `() => ...`.
+   * - `strokeWidth?`: Outline stroke width in pixels. Default: `0`
+   *
+   * **Inherited from `NodeOptions`**
+   * - `name?`: Human-readable label shown in Scene Graph, `BBox` overlay, and `Debug` logs.
+   * - `position?`: Optional position shorthand (`[x, y?, z?]`, `{ x, y?, z? }`, `Vector2`/`Vector3`) or reactive getter `() => ...`.
+   * - `polar?`: Optional polar/spherical coordinate initializer (`{ r, tX/theta/t, tY/phi, center }`), backed by `position`.
+   * - `x?`: World/local X coordinate (px) or reactive getter `() => ...`. Default: `0`
+   * - `y?`: World/local Y coordinate (px, +Y is up) or reactive getter `() => ...`. Default: `0`
+   * - `z?`: World/local Z coordinate (+Z is toward camera) or reactive getter `() => ...`. Default: `0`
+   * - `rotationX?`: Rotation around the X axis in degrees. Default: `0`
+   * - `rotationY?`: Rotation around the Y axis in degrees. Default: `0`
+   * - `rotationZ?`: Rotation around the Z axis in degrees (CW positive) or reactive getter `() => ...`. Default: `0`
+   * - `rotation?`: Shorthand alias for `rotationZ` in degrees or reactive getter `() => ...`. Default: `0`
+   * - `scale?`: Uniform scale multiplier, `[sx, sy?, sz?]`, `{ x, y?, z? }`, or 3D `Vector3`. Default: `1`
+   * - `pivot?`: Local pivot (`[px, py?, pz?]`, uniform `number`, `{ x, y?, z? }`, or `Vector3`) around which rotation and scaling occur. Default: `(0, 0, 0)`
+   * - `opacity?`: Opacity in `[0, 1]` or reactive getter `() => ...`. Multiplies down to all child nodes. Default: `1`
+   * - `visible?`: Toggle visibility without removing from the scene graph (supports reactive `() => boolean`). Default: `true`
+   * - `renderOrder?`: Draw order bias in the transparent pass (lower draws earlier, e.g. `-1`). Default: `0`
+   * - `grow?`: CSS `flex-grow` weight when placed inside a `Layout` or `Group({ layout: true })`. Default: `0`
+   * - `margin?`: CSS margin shorthand (`all`, `[v, h]`, or `[top, right, bottom, left]`) inside a flex layout. Default: `0`
+   */
   constructor(options: CodeOptions = {}) {
     super(options);
     this.code = options.code ?? "";
-    this.fontSize = options.fontSize ?? 28;
-    this.lineHeight = options.lineHeight ?? 1.45;
+    this.fontSize = createNumberSignal<this>(options.fontSize ?? 28, this);
+    this.lineHeight = createNumberSignal<this>(options.lineHeight ?? 1.45, this);
     this.fontFamily = options.fontFamily ?? "'JetBrains Mono', Consolas, monospace";
-    this.padding = options.padding ?? 20;
+    this.padding = createNumberSignal<this>(options.padding ?? 20, this);
   }
 
   /** Returns local bounding box `{ x, y, width, height }` for line `lineIndex` (center-origin Y-up). */
   getLineBBox(lineIndex: number): LineBBox {
     const lines = this.code.split("\n");
-    const step = this.fontSize * this.lineHeight;
-    const totalH = lines.length * step + this.padding * 2;
-    const topY = totalH * 0.5 - this.padding;
+    const step = this.fontSize() * this.lineHeight();
+    const totalH = lines.length * step + this.padding() * 2;
+    const topY = totalH * 0.5 - this.padding();
     const idx = Math.max(0, Math.min(lines.length - 1, lineIndex));
     const y = topY - (idx + 0.5) * step;
-    const w = this.lineWidths[idx] ?? Math.max(40, this.logicalW - this.padding * 2);
+    const w = this.lineWidths[idx] ?? Math.max(40, this.logicalW - this.padding() * 2);
     return {
-      x: -this.logicalW * 0.5 + this.padding,
+      x: -this.logicalW * 0.5 + this.padding(),
       y: y - step * 0.5,
       width: w,
       height: step,
@@ -204,7 +249,7 @@ export class Code extends Shape {
   }
 
   private ensureTexture(ctx: GLContext): void {
-    const key = `${this.code}|${this.fontSize}|${this.lineHeight}|${this.fontFamily}|${this.padding}`;
+    const key = `${this.code}|${this.fontSize()}|${this.lineHeight()}|${this.fontFamily}|${this.padding()}`;
     if (key === this.lastKey && this.tex && this.texOwner === ctx) return;
     this.lastKey = key;
 
@@ -213,16 +258,16 @@ export class Code extends Shape {
     if (!c2d) return;
 
     const scale = 2;
-    const font = `500 ${this.fontSize}px ${this.fontFamily}`;
+    const font = `500 ${this.fontSize()}px ${this.fontFamily}`;
     c2d.font = font;
 
     const lines = (this.code || " ").split("\n");
-    const step = this.fontSize * this.lineHeight;
+    const step = this.fontSize() * this.lineHeight();
     this.lineWidths = lines.map((l) => c2d.measureText(l || " ").width);
     const maxW = Math.max(60, ...this.lineWidths);
 
-    this.logicalW = Math.ceil(maxW + this.padding * 2);
-    this.logicalH = Math.ceil(lines.length * step + this.padding * 2);
+    this.logicalW = Math.ceil(maxW + this.padding() * 2);
+    this.logicalH = Math.ceil(lines.length * step + this.padding() * 2);
     this.canvas2d.width = this.logicalW * scale;
     this.canvas2d.height = this.logicalH * scale;
 
@@ -233,8 +278,8 @@ export class Code extends Shape {
     c2d.textAlign = "left";
 
     lines.forEach((line, i) => {
-      let x = this.padding;
-      const y = this.padding + (i + 0.5) * step;
+      let x = this.padding();
+      const y = this.padding() + (i + 0.5) * step;
       for (const tok of tokenizeLine(line)) {
         c2d.fillStyle = tok.color;
         c2d.fillText(tok.text, x, y);

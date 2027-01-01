@@ -66,7 +66,7 @@ test("Layout supports justifyContent, alignItems, padding shorthand, and offsetY
   assert.equal(b.position.y(), 50);
 
   // offsetY = -1 pins top edge to y = 0
-  box.offsetY = -1;
+  box.offsetY(-1);
   box.applyLayout();
   assert.equal(a.position.y(), -30);
   assert.equal(b.position.y(), -50);

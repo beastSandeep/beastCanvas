@@ -111,6 +111,15 @@ export class Animation {
   private delays = new Set<ActiveDelay>();
   private threads = new Set<Thread>();
 
+  /**
+   * Creates a new `Animation`.
+   *
+   * **Options**
+   * - `fps?`: Target frame rate in frames per second (e.g. `30`, `60`). `null`/`undefined` runs uncapped at monitor refresh rate.
+   * - `maxDt?`: Maximum delta time (seconds) per frame to prevent jumps on tab switch (defaults to `0.1`).
+   * - `autoStart?`: Start the `requestAnimationFrame` loop immediately upon construction (defaults to `false`).
+   * - `onUpdate?`: Optional per-frame update callback `(dt, elapsed) => void`.
+   */
   constructor(options: AnimationOptions = {}) {
     this.maxDt = options.maxDt ?? 0.1;
     this.fps = options.fps ?? null;
