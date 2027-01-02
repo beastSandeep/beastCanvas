@@ -10,10 +10,13 @@ export type {
 export { cancel, join, markDaemon, spawn, Thread } from "./Thread";
 export type { DaemonThreadGenerator, ThreadGenerator, ThreadYield } from "./Thread";
 export {
+  createDeferredEffect,
+  createEffect,
   createNumberSignal,
   createRef,
   createRefArray,
   createSignal,
+  flushDeferredEffects,
   Signal,
   SignalVector3,
 } from "./signal";

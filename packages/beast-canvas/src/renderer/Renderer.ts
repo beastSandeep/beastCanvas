@@ -6,6 +6,7 @@ import { Matrix4 } from "../core/math/Matrix";
 import { Texture2D } from "../core/Texture2D";
 import { Scene } from "../scene/Scene";
 import { Group } from "../shapes/Group";
+import { flushDeferredEffects } from "../animation/signal";
 import { Light } from "../shapes/Light";
 import { Shape } from "../shapes/Shape";
 import { ProceduralTexture } from "../textures/ProceduralTexture";
@@ -285,6 +286,8 @@ export class Renderer {
       }
     };
     applyPipelineState();
+
+    flushDeferredEffects();
 
     const view = camera.getViewMatrix();
     const viewProj = camera.getViewProjection(this.ctx.width, this.ctx.height);

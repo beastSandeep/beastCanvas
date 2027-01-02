@@ -1,5 +1,5 @@
 import { clamp01, Easing, EasingFn, lerp } from "./easing";
-import { ThreadGenerator } from "./Thread";
+import { Thread, ThreadGenerator } from "./Thread";
 
 /**
  * Value or reactive getter (`radius` or `() => radius() * 2`).
@@ -11,12 +11,18 @@ export type SignalProp<T> = T | (() => T);
  * chaining:
  * ```ts
  * yield* radius(4, 2).to(3, 2);
- * yield* rect.position.x(200, 1).wait(0.5).to(0, 1);
+ * yield* rect.position.x(200, 1).also(rect.opacity(1, 0.5)).wait(0.5).to(0, 1);
  * ```
  */
 export interface TweenGenerator<T = number> extends ThreadGenerator {
   to(target: T, duration: number, ease?: EasingFn): TweenGenerator<T>;
   wait(duration: number): TweenGenerator<T>;
+  /**
+   * Runs additional animations in parallel with the immediately preceding
+   * `.to()` / `.wait()` step until all tasks in that step finish.
+   * Safely ignores `undefined`/`null`/`false`.
+   */
+  also(...tasks: Array<ThreadGenerator | undefined | null | false>): TweenGenerator<T>;
 }
 
 /**
@@ -36,31 +42,71 @@ export interface CallableSignal<T, TOwner = void> {
 }
 
 type TweenStep<T> =
-  | { kind: "to"; target: T; duration: number; ease: EasingFn }
-  | { kind: "wait"; duration: number };
+  | { kind: "to"; target: T; duration: number; ease: EasingFn; also?: ThreadGenerator[] }
+  | { kind: "wait"; duration: number; also?: ThreadGenerator[] };
+
+function* runStepWithAlso(
+  primary: ThreadGenerator,
+  extras?: ThreadGenerator[],
+): ThreadGenerator {
+  if (!extras || extras.length === 0) {
+    yield* primary;
+    return;
+  }
+  const threads = [primary, ...extras].map((t) => new Thread(t)).filter((th) => th.step(0));
+  while (threads.length > 0) {
+    const dt = yield;
+    for (let i = threads.length - 1; i >= 0; i--) {
+      if (!threads[i].step(dt)) {
+        threads.splice(i, 1);
+      }
+    }
+  }
+}
+
+function attachAlso<T>(
+  steps: TweenStep<T>[],
+  tasks: Array<ThreadGenerator | undefined | null | false>,
+): void {
+  const active = tasks.filter((t): t is ThreadGenerator => Boolean(t));
+  if (active.length === 0 || steps.length === 0) return;
+  const last = steps[steps.length - 1];
+  if (last.also) {
+    last.also.push(...active);
+  } else {
+    last.also = active;
+  }
+}
+
+function* runWaitStep(duration: number): ThreadGenerator {
+  let elapsed = 0;
+  while (elapsed < duration) {
+    elapsed += yield;
+  }
+}
 
 function buildTweenGenerator<T>(
   signal: Signal<T>,
   steps: TweenStep<T>[],
 ): TweenGenerator<T> {
+  function* runToStep(target: T, duration: number, ease: EasingFn): ThreadGenerator {
+    const from = signal.get();
+    let elapsed = 0;
+    while (elapsed < duration) {
+      const raw = duration <= 0 ? 1 : clamp01(elapsed / duration);
+      signal.set(signal.interpolate(from, target, ease(raw)));
+      elapsed += yield;
+    }
+    signal.set(target);
+  }
+
   function* runner(): ThreadGenerator {
     for (const step of steps) {
-      if (step.kind === "wait") {
-        let elapsed = 0;
-        while (elapsed < step.duration) {
-          elapsed += yield;
-        }
-        continue;
-      }
-
-      const from = signal.get();
-      let elapsed = 0;
-      while (elapsed < step.duration) {
-        const raw = step.duration <= 0 ? 1 : clamp01(elapsed / step.duration);
-        signal.set(signal.interpolate(from, step.target, step.ease(raw)));
-        elapsed += yield;
-      }
-      signal.set(step.target);
+      const primary =
+        step.kind === "wait"
+          ? runWaitStep(step.duration)
+          : runToStep(step.target, step.duration, step.ease);
+      yield* runStepWithAlso(primary, step.also);
     }
   }
 
@@ -74,8 +120,97 @@ function buildTweenGenerator<T>(
       steps.push({ kind: "wait", duration });
       return tween;
     },
+    also(...tasks: Array<ThreadGenerator | undefined | null | false>): TweenGenerator<T> {
+      attachAlso(steps, tasks);
+      return tween;
+    },
   });
   return tween;
+}
+
+type EffectRunner = () => void;
+
+const effectStack: Array<{ track: (sig: Signal<unknown>) => void }> = [];
+const deferredQueue = new Set<EffectRunner>();
+
+/**
+ * Flushes all queued `createDeferredEffect()` callbacks once.
+ * Called automatically at the start of each rendered frame by `Renderer`.
+ */
+export function flushDeferredEffects(): void {
+  if (deferredQueue.size === 0) return;
+  const pending = Array.from(deferredQueue);
+  deferredQueue.clear();
+  for (const run of pending) {
+    run();
+  }
+}
+
+function createReactiveEffect(fn: () => void, deferred: boolean): () => void {
+  let active = true;
+  let running = false;
+  let unsubs: Array<() => void> = [];
+
+  const cleanupDeps = (): void => {
+    for (const u of unsubs) u();
+    unsubs = [];
+  };
+
+  const schedule = (): void => {
+    if (!active || running) return;
+    if (deferred) {
+      deferredQueue.add(run);
+    } else {
+      run();
+    }
+  };
+
+  const run = (): void => {
+    if (!active || running) return;
+    running = true;
+    cleanupDeps();
+    const seen = new Set<Signal<unknown>>();
+    const tracker = {
+      track(sig: Signal<unknown>) {
+        if (seen.has(sig)) return;
+        seen.add(sig);
+        unsubs.push(sig.subscribe(schedule));
+      },
+    };
+    effectStack.push(tracker);
+    try {
+      fn();
+    } finally {
+      effectStack.pop();
+      running = false;
+    }
+  };
+
+  // Initial synchronous run to establish dependencies
+  run();
+
+  return () => {
+    active = false;
+    deferredQueue.delete(run);
+    cleanupDeps();
+  };
+}
+
+/**
+ * Immediately runs `fn` and re-runs it synchronously whenever any `Signal`
+ * read during its execution changes. Returns an `unsubscribe()` cleanup function.
+ */
+export function createEffect(fn: () => void): () => void {
+  return createReactiveEffect(fn, false);
+}
+
+/**
+ * Immediately runs `fn` once to collect dependencies, then batches re-runs
+ * to execute **once** at the end of each frame (`flushDeferredEffects()`) when
+ * any tracked `Signal` changed. Returns an `unsubscribe()` cleanup function.
+ */
+export function createDeferredEffect(fn: () => void): () => void {
+  return createReactiveEffect(fn, true);
 }
 
 /**
@@ -98,15 +233,18 @@ export class Signal<T = number> {
     this.lerpFn = lerpFn;
   }
 
-  /** Reads the current value. */
+  /** Reads the current value (and registers this signal with any active `createEffect`). */
   get(): T {
+    if (effectStack.length > 0) {
+      effectStack[effectStack.length - 1].track(this as unknown as Signal<unknown>);
+    }
     return this.value;
   }
 
   /** Sets the value immediately and notifies subscribers. */
   set(next: T): this {
     this.value = next;
-    for (const sub of this.subscribers) {
+    for (const sub of Array.from(this.subscribers)) {
       sub(next);
     }
     return this;
@@ -324,35 +462,34 @@ class SignalVector3Impl {
     const savedVec: Array<[number, number, number]> = [];
 
     const buildVecTween = (steps: TweenStep<Vec3Input>[]): TweenGenerator<Vec3Input> => {
+      function* runVecToStep(target: Vec3Input, duration: number, ease: EasingFn): ThreadGenerator {
+        const fromX = xSignal.get();
+        const fromY = ySignal.get();
+        const fromZ = zSignal.get();
+        const tx = typeof target === "number" ? target : target[0];
+        const ty = typeof target === "number" ? target : target[1];
+        const tz = typeof target === "number" ? target : target[2];
+        let elapsed = 0;
+        while (elapsed < duration) {
+          const raw = duration <= 0 ? 1 : clamp01(elapsed / duration);
+          const p = ease(raw);
+          xSignal.set(lerp(fromX, tx, p));
+          if (ty !== undefined) ySignal.set(lerp(fromY, ty, p));
+          if (tz !== undefined) zSignal.set(lerp(fromZ, tz, p));
+          elapsed += yield;
+        }
+        xSignal.set(tx);
+        if (ty !== undefined) ySignal.set(ty);
+        if (tz !== undefined) zSignal.set(tz);
+      }
+
       function* runner(): ThreadGenerator {
         for (const step of steps) {
-          if (step.kind === "wait") {
-            let elapsed = 0;
-            while (elapsed < step.duration) {
-              elapsed += yield;
-            }
-            continue;
-          }
-
-          const fromX = xSignal.get();
-          const fromY = ySignal.get();
-          const fromZ = zSignal.get();
-          const target = step.target;
-          const tx = typeof target === "number" ? target : target[0];
-          const ty = typeof target === "number" ? target : target[1];
-          const tz = typeof target === "number" ? target : target[2];
-          let elapsed = 0;
-          while (elapsed < step.duration) {
-            const raw = step.duration <= 0 ? 1 : clamp01(elapsed / step.duration);
-            const p = step.ease(raw);
-            xSignal.set(lerp(fromX, tx, p));
-            if (ty !== undefined) ySignal.set(lerp(fromY, ty, p));
-            if (tz !== undefined) zSignal.set(lerp(fromZ, tz, p));
-            elapsed += yield;
-          }
-          xSignal.set(tx);
-          if (ty !== undefined) ySignal.set(ty);
-          if (tz !== undefined) zSignal.set(tz);
+          const primary =
+            step.kind === "wait"
+              ? runWaitStep(step.duration)
+              : runVecToStep(step.target, step.duration, step.ease);
+          yield* runStepWithAlso(primary, step.also);
         }
       }
 
@@ -368,6 +505,10 @@ class SignalVector3Impl {
         },
         wait(duration: number): TweenGenerator<Vec3Input> {
           steps.push({ kind: "wait", duration });
+          return tween;
+        },
+        also(...tasks: Array<ThreadGenerator | undefined | null | false>): TweenGenerator<Vec3Input> {
+          attachAlso(steps, tasks);
           return tween;
         },
       });

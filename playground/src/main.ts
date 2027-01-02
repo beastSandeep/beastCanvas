@@ -8,13 +8,14 @@ import { createStudio } from "beast-canvas";
 // import circumcircle from "./scenes/21-circumcircle";
 // import beastCanvasLogo from "./scenes/26-beast-canvas-logo";
 // import polorShowCase from "./scenes/27-polar-showcase";
-import gridShowcase from "./scenes/28-grid-showcase";
+// import gridShowcase from "./scenes/28-grid-showcase";
 // import happyNewYear2027 from "./scenes/29-happy-new-year-2027";
+import mathPlottingShowcase from "./scenes/30-math-plotting-showcase";
 
-// Scene-only HMR is injected automatically by beastCanvasMetaPlugin() in vite.config.ts
+// Scene-only HMR is injected automatically by beastCanvasMetaPlugin() in
 createStudio({
   canvas: "#beast-canvas",
-  scenes: [gridShowcase],
+  scenes: [mathPlottingShowcase],
   audioVolume: 0.75,
   width: 1920,
   height: 1080,

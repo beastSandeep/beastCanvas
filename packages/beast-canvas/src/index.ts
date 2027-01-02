@@ -1,6 +1,7 @@
 export const version = "0.6.0";
 
 export * from "./core";
+export * from "./math";
 export * from "./textures";
 export * from "./buffer";
 export * from "./renderer";

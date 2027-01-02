@@ -26,16 +26,7 @@ export default makeScene("grid-showcase", function* (view) {
     columns: 19,
     gap: 88,
     filter: (cell) => Math.hypot(cell.position.x * 0.8, cell.position.y * 1.12) < 690,
-    createItem: () =>
-      new Rect({
-        width: 58,
-        height: 58,
-        radius: 14,
-        fill: "#15213d",
-        stroke: "#38bdf8",
-        strokeWidth: 1.5,
-      }),
-  });
+    createItem: () => new Rect({width: 58, height: 58, radius: 14, fill: "#15213d", stroke: "#38bdf8", strokeWidth: 1.5})});
 
   // Fields (all numeric properties are now callable NumberSignals!)
   const ringField = new CircleField({ radius: 0, ringWidth: 280, falloff: "smooth" });
@@ -58,7 +49,7 @@ export default makeScene("grid-showcase", function* (view) {
     position: { z: 150 },
     scale: 1.2,
     rotation: 50,
-    color: "#38bdf8",
+    color: "#3868f8",
     colorSpace: "oklch",
   });
 

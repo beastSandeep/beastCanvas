@@ -19,7 +19,7 @@
     "fps": 60,
     "scale": 1,
     "codec": "av1",
-    "bitrateMbps": 30
+    "bitrateMbps": 25
   },
   "hud": {
     "visible": false,
@@ -38,7 +38,7 @@
     "cullFace": false
   },
   "timeline": {
-    "zoom": 0.284,
+    "zoom": 0.497,
     "height": 136
   },
   "audio": {},
@@ -89,7 +89,7 @@
     "pause": true
   },
   "scenes": {
-    "grid-showcase": {
+    "math-plotting-showcase": {
       "timeEvents": {}
     }
   }
