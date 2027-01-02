@@ -1,4 +1,4 @@
-export const version = "0.4.1";
+export const version = "0.5.0";
 
 export * from "./core";
 export * from "./textures";
