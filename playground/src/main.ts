@@ -9,12 +9,12 @@ import { createStudio } from "beast-canvas";
 // import beastCanvasLogo from "./scenes/26-beast-canvas-logo";
 // import polorShowCase from "./scenes/27-polar-showcase";
 import gridShowcase from "./scenes/28-grid-showcase";
-import happyNewYear2027 from "./scenes/29-happy-new-year-2027";
+// import happyNewYear2027 from "./scenes/29-happy-new-year-2027";
 
 // Scene-only HMR is injected automatically by beastCanvasMetaPlugin() in vite.config.ts
 createStudio({
   canvas: "#beast-canvas",
-  scenes: [happyNewYear2027, gridShowcase],
+  scenes: [gridShowcase],
   audioVolume: 0.75,
   width: 1920,
   height: 1080,

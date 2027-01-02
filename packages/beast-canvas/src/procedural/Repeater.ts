@@ -1,3 +1,5 @@
+import { Easing, EasingFn } from "../animation/easing";
+import { ThreadGenerator } from "../animation/Thread";
 import { Color } from "../core/Color";
 import { InstancedMesh, InstancedMeshOptions } from "../shapes/3D/InstancedMesh";
 import { Group } from "../shapes/Group";
@@ -39,7 +41,7 @@ export interface GridCellMeta {
   position: Vec3;
 }
 
-export type ClonerLayout =
+export type RepeaterPattern =
   | "grid"
   | "line"
   | "circle"
@@ -52,24 +54,26 @@ export type ClonerLayout =
   | "voronoi"
   | "custom";
 
-export interface ClonerOptions {
-  /** Layout arrangement mode. @default "grid" */
-  layout?: ClonerLayout;
-  /** Source shape factory called once per clone (or a single template shape cloned via `item`). */
-  createItem: (index: number, row: number, col: number) => Shape;
-  /** Number of clones for `"line"`, `"circle"`, `"spiral"`, `"curve"`, `"random"`, `"custom"`. @default 12 */
+export interface RepeaterOptions {
+  /** Arrangement pattern (`"grid"`, `"line"`, `"circle"`, `"spiral"`, `"curve"`, `"random"`, `"fibonacci"`, `"scatter"`, `"poisson"`, `"voronoi"`, `"custom"`). @default "grid" */
+  pattern?: RepeaterPattern;
+  /** Shape factory called once per repeated slot. Provide either `createItem` or `children`. */
+  createItem?: (index: number, row: number, col: number) => Shape;
+  /** Existing shapes to arrange directly (count defaults to `children.length` when `count` is omitted). */
+  children?: Shape[];
+  /** Number of items for `"line"`, `"circle"`, `"spiral"`, `"curve"`, `"random"`, `"custom"`. @default 12 */
   count?: number;
-  /** Row count for `"grid"` layout. @default 5 */
+  /** Row count for `"grid"` pattern. @default 5 */
   rows?: number;
-  /** Column count for `"grid"` layout. @default 8 */
+  /** Column count for `"grid"` pattern. @default 8 */
   columns?: number;
-  /** Spacing between grid cells or line items. @default 16 */
+  /** Center-to-center spacing between grid cells or line items. @default 16 */
   gap?: number;
-  /** Optional X gap override for grids. */
+  /** Optional center-to-center X spacing override for grids. */
   gapX?: number;
-  /** Optional Y gap override for grids. */
+  /** Optional center-to-center Y spacing override for grids. */
   gapY?: number;
-  /** Optional Z gap override for 3D lattice grids. */
+  /** Optional center-to-center Z spacing override for 3D lattice grids. */
   gapZ?: number;
   /** Depth layer count for 3D volumetric grids (`rows × columns × layers`). @default 1 */
   layers?: number;
@@ -83,41 +87,42 @@ export interface ClonerOptions {
   maskField?: Field | null;
   /** Threshold used with `maskField`. @default 0.5 */
   maskThreshold?: number;
-  /** Radius for `"circle"` / `"spiral"` layouts. @default 220 */
+  /** Radius for `"circle"` / `"spiral"` patterns. @default 220 */
   radius?: number;
-  /** Outer radius for `"spiral"` layout. @default 340 */
+  /** Outer radius for `"spiral"` pattern. @default 340 */
   endRadius?: number;
   /** Number of spiral turns. @default 2.5 */
   turns?: number;
-  /** Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. @default [800, 500] */
+  /** Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` patterns. @default [800, 500] */
   spread?: [number, number];
-  /** Minimum spacing for `"poisson"` layout. @default 42 */
+  /** Minimum spacing for `"poisson"` pattern. @default 42 */
   minDistance?: number;
-  /** Generate 3D Fibonacci sphere points for `"fibonacci"` layout. @default false */
+  /** Generate 3D Fibonacci sphere points for `"fibonacci"` pattern. @default false */
   fibonacci3D?: boolean;
-  /** Lloyd relaxation iterations for `"voronoi"` layout. @default 2 */
+  /** Lloyd relaxation iterations for `"voronoi"` pattern. @default 2 */
   relaxIterations?: number;
-  /** Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. @default 1337 */
+  /** Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` patterns. @default 1337 */
   seed?: number;
-  /** Curve points for `"curve"` layout. */
+  /** Curve points for `"curve"` pattern. */
   curvePoints?: Vec3[];
-  /** Custom position callback for `"custom"` layout. */
+  /** Custom position callback for `"custom"` pattern. */
   positionAt?: (index: number, count: number) => Partial<Vec3>;
   /** Optional container name. */
   name?: string;
   /** Grid plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). @default "xy" */
   plane?: "xy" | "xz";
-  /** Optional initial uniform/per-axis scale for instanced-only clones. */
+  /** Optional initial uniform/per-axis scale for instanced-only items. */
   baseScale?: number | Partial<Vec3>;
-  /** Optional initial base color for instanced-only clones. */
+  /** Optional initial base color for instanced-only items. */
   baseColor?: string;
 }
 
 /**
- * Procedural Cloner (Cinema 4D MoGraph-style) that generates multiple arranged `Shape`
- * instances, preserves immutable base states, and evaluates `Effect` stacks deterministically.
+ * Procedural **Repeater** that arranges multiple `Shape` instances into a geometric
+ * or procedural `pattern`, preserves immutable base states, and evaluates `Effect`
+ * stacks deterministically every frame.
  */
-export class Cloner extends Group {
+export class Repeater extends Group {
   readonly items: ItemState[] = [];
   readonly shapes: Shape[] = [];
   readonly effects: Effect[] = [];
@@ -127,50 +132,51 @@ export class Cloner extends Group {
   private boundMesh: InstancedMesh | null = null;
 
   /**
-   * Creates a new `Cloner`.
+   * Creates a new `Repeater`.
    *
    * **Options**
-   * - `layout?`: Layout arrangement mode. Default: `"grid"`
-   * - `createItem`: Source shape factory called once per clone (or a single template shape cloned via `item`).
-   * - `count?`: Number of clones for `"line"`, `"circle"`, `"spiral"`, `"curve"`, `"random"`, `"custom"`. Default: `12`
-   * - `rows?`: Row count for `"grid"` layout. Default: `5`
-   * - `columns?`: Column count for `"grid"` layout. Default: `8`
-   * - `gap?`: Spacing between grid cells or line items. Default: `16`
-   * - `gapX?`: Optional X gap override for grids.
-   * - `gapY?`: Optional Y gap override for grids.
-   * - `gapZ?`: Optional Z gap override for 3D lattice grids.
-   * - `layers?`: Depth layer count for 3D volumetric grids (`rows × columns × layers`). Default: `1`
-   * - `stagger?`: Row/column/hex stagger arrangement mode. Default: `"none"`
-   * - `staggerAmount?`: Fractional stagger shift (`0.5` = classic brick/hex offset). Default: `0.5`
-   * - `filter?`: Optional cell predicate to carve shapes out of the grid.
-   * - `maskField?`: Optional field used to carve out cells where `sample(pos) < maskThreshold`.
-   * - `maskThreshold?`: Threshold used with `maskField`. Default: `0.5`
-   * - `radius?`: Radius for `"circle"` / `"spiral"` layouts. Default: `220`
-   * - `endRadius?`: Outer radius for `"spiral"` layout. Default: `340`
+   * - `pattern?`: Arrangement pattern (`"grid"` | `"line"` | `"circle"` | `"spiral"` | `"curve"` | `"random"` | `"fibonacci"` | `"scatter"` | `"poisson"` | `"voronoi"` | `"custom"`). Default: `"grid"`
+   * - `createItem?`: Shape factory called once per repeated slot.
+   * - `children?`: Existing shapes to arrange directly (`count` defaults to `children.length`).
+   * - `count?`: Number of items for non-grid patterns. Default: `12`
+   * - `rows?`: Row count for `"grid"` pattern. Default: `5`
+   * - `columns?`: Column count for `"grid"` pattern. Default: `8`
+   * - `gap?`: Center-to-center spacing between grid cells or line items. Default: `16`
+   * - `gapX?` / `gapY?` / `gapZ?`: Optional center-to-center axis spacing overrides.
+   * - `layers?`: Depth layer count for 3D grids. Default: `1`
+   * - `stagger?`: `"none"` | `"row"` | `"column"` | `"hex"`. Default: `"none"`
+   * - `staggerAmount?`: Fractional stagger shift. Default: `0.5`
+   * - `filter?`: Cell predicate to carve shapes out of the pattern.
+   * - `maskField?` / `maskThreshold?`: Field-based cell carving.
+   * - `radius?`: Radius for `"circle"` / `"spiral"` patterns. Default: `220`
+   * - `endRadius?`: Outer radius for `"spiral"` pattern. Default: `340`
    * - `turns?`: Number of spiral turns. Default: `2.5`
-   * - `spread?`: Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `[800, 500]`
-   * - `minDistance?`: Minimum spacing for `"poisson"` layout. Default: `42`
-   * - `fibonacci3D?`: Generate 3D Fibonacci sphere points for `"fibonacci"` layout. Default: `false`
-   * - `relaxIterations?`: Lloyd relaxation iterations for `"voronoi"` layout. Default: `2`
-   * - `seed?`: Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `1337`
-   * - `curvePoints?`: Curve points for `"curve"` layout.
-   * - `positionAt?`: Custom position callback for `"custom"` layout.
-   * - `name?`: Optional container name.
-   * - `plane?`: Grid plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
-   * - `baseScale?`: Optional initial uniform/per-axis scale for instanced-only clones.
-   * - `baseColor?`: Optional initial base color for instanced-only clones.
+   * - `spread?`: Random bounds `[width, height]`. Default: `[800, 500]`
+   * - `minDistance?`: Minimum spacing for `"poisson"`. Default: `42`
+   * - `fibonacci3D?`: 3D Fibonacci sphere mode. Default: `false`
+   * - `relaxIterations?`: Lloyd relaxation iterations for `"voronoi"`. Default: `2`
+   * - `seed?`: Deterministic PRNG seed. Default: `1337`
+   * - `curvePoints?`: Curve points for `"curve"` pattern.
+   * - `positionAt?`: Custom position callback for `"custom"` pattern.
+   * - `plane?`: `"xy"` (2D) or `"xz"` (3D ground). Default: `"xy"`
    */
-  constructor(options: ClonerOptions) {
-    super({ name: options.name ?? "Cloner" });
+  constructor(options: RepeaterOptions) {
+    super({ name: options.name ?? "Repeater" });
 
-    const layout = options.layout ?? "grid";
+    const providedChildren = options.children ?? null;
+    if (!options.createItem && (!providedChildren || providedChildren.length === 0)) {
+      throw new Error("Repeater requires either `createItem` or a non-empty `children` array.");
+    }
+
+    const pattern = options.pattern ?? "grid";
     const rows = Math.max(1, Math.round(options.rows ?? 5));
     const cols = Math.max(1, Math.round(options.columns ?? 8));
-    const layers = layout === "grid" ? Math.max(1, Math.round(options.layers ?? 1)) : 1;
+    const layers = pattern === "grid" ? Math.max(1, Math.round(options.layers ?? 1)) : 1;
+    const defaultCount = providedChildren ? providedChildren.length : 12;
     const totalCandidates =
-      layout === "grid"
+      pattern === "grid"
         ? rows * cols * layers
-        : Math.max(1, Math.round(options.count ?? 12));
+        : Math.max(1, Math.round(options.count ?? defaultCount));
 
     const gap = options.gap ?? 16;
     const gx = options.gapX ?? gap;
@@ -188,11 +194,11 @@ export class Cloner extends Group {
     const plane = options.plane ?? "xy";
 
     const precomputed =
-      layout === "fibonacci"
+      pattern === "fibonacci"
         ? sampleFibonacci({ count: totalCandidates, radius, sphere3D: options.fibonacci3D, plane })
-        : layout === "scatter"
+        : pattern === "scatter"
           ? sampleScatter({ count: totalCandidates, spread: options.spread, seed: options.seed, plane })
-          : layout === "poisson"
+          : pattern === "poisson"
             ? samplePoissonDisk({
                 spread: options.spread,
                 minDistance: options.minDistance,
@@ -200,7 +206,7 @@ export class Cloner extends Group {
                 seed: options.seed,
                 plane,
               })
-            : layout === "voronoi"
+            : pattern === "voronoi"
               ? sampleVoronoiCells({
                   count: totalCandidates,
                   spread: options.spread,
@@ -214,16 +220,16 @@ export class Cloner extends Group {
     const cells: GridCellMeta[] = [];
     for (let i = 0; i < effectiveCandidates; i++) {
       const layerSize = rows * cols;
-      const layer = layout === "grid" ? Math.floor(i / layerSize) : 0;
-      const inLayer = layout === "grid" ? i % layerSize : i;
-      const row = layout === "grid" ? Math.floor(inLayer / cols) : 0;
-      const col = layout === "grid" ? inLayer % cols : i;
+      const layer = pattern === "grid" ? Math.floor(i / layerSize) : 0;
+      const inLayer = pattern === "grid" ? i % layerSize : i;
+      const row = pattern === "grid" ? Math.floor(inLayer / cols) : 0;
+      const col = pattern === "grid" ? inLayer % cols : i;
 
       let px = 0;
       let py = 0;
       let pz = 0;
 
-      if (layout === "grid") {
+      if (pattern === "grid") {
         let offX = 0;
         let offY = 0;
         if (stagger === "row" || stagger === "hex") {
@@ -242,19 +248,19 @@ export class Cloner extends Group {
           py = primaryY;
           pz = depthZ;
         }
-      } else if (layout === "line") {
+      } else if (pattern === "line") {
         px = (i - (totalCandidates - 1) * 0.5) * gx;
-      } else if (layout === "circle") {
+      } else if (pattern === "circle") {
         const a = (i / totalCandidates) * Math.PI * 2;
         px = Math.cos(a) * radius;
         py = Math.sin(a) * radius;
-      } else if (layout === "spiral") {
+      } else if (pattern === "spiral") {
         const t = totalCandidates > 1 ? i / (totalCandidates - 1) : 0;
         const a = t * turns * Math.PI * 2;
         const r = radius + (endRadius - radius) * t;
         px = Math.cos(a) * r;
         py = Math.sin(a) * r;
-      } else if (layout === "curve" && options.curvePoints && options.curvePoints.length >= 2) {
+      } else if (pattern === "curve" && options.curvePoints && options.curvePoints.length >= 2) {
         const pts = options.curvePoints;
         const t = totalCandidates > 1 ? i / (totalCandidates - 1) : 0;
         const scaled = t * (pts.length - 1);
@@ -269,24 +275,24 @@ export class Cloner extends Group {
         px = precomputed[i].x;
         py = precomputed[i].y;
         pz = precomputed[i].z;
-      } else if (layout === "random") {
+      } else if (pattern === "random") {
         px = (rng() - 0.5) * spreadW;
         py = (rng() - 0.5) * spreadH;
-      } else if (layout === "custom" && options.positionAt) {
+      } else if (pattern === "custom" && options.positionAt) {
         const p = options.positionAt(i, totalCandidates);
         px = p.x ?? 0;
         py = p.y ?? 0;
         pz = p.z ?? 0;
       }
 
-      const u = layout === "grid" ? (cols > 1 ? col / (cols - 1) : 0.5) : totalCandidates > 1 ? i / (totalCandidates - 1) : 0.5;
-      const v = layout === "grid" ? (rows > 1 ? row / (rows - 1) : 0.5) : 0.5;
-      const w = layout === "grid" ? (layers > 1 ? layer / (layers - 1) : 0.5) : 0.5;
+      const u = pattern === "grid" ? (cols > 1 ? col / (cols - 1) : 0.5) : totalCandidates > 1 ? i / (totalCandidates - 1) : 0.5;
+      const v = pattern === "grid" ? (rows > 1 ? row / (rows - 1) : 0.5) : 0.5;
+      const w = pattern === "grid" ? (layers > 1 ? layer / (layers - 1) : 0.5) : 0.5;
       const distFromCenter = Math.hypot((u - 0.5) * 2, (v - 0.5) * 2, layers > 1 ? (w - 0.5) * 2 : 0) / Math.SQRT2;
       const angle = Math.atan2(v - 0.5, u - 0.5);
       const checker: 0 | 1 = ((row + col + layer) & 1) as 0 | 1;
       const isEdge =
-        layout === "grid"
+        pattern === "grid"
           ? row === 0 || row === rows - 1 || col === 0 || col === cols - 1 || (layers > 1 && (layer === 0 || layer === layers - 1))
           : i === 0 || i === totalCandidates - 1;
 
@@ -310,10 +316,15 @@ export class Cloner extends Group {
       cells.push(meta);
     }
 
-    const finalCount = cells.length;
+    const finalCount = providedChildren && !options.createItem
+      ? Math.min(cells.length, providedChildren.length)
+      : cells.length;
+
     for (let i = 0; i < finalCount; i++) {
       const m = cells[i];
-      const shape = options.createItem(i, m.row, m.col);
+      const shape = options.createItem
+        ? options.createItem(i, m.row, m.col)
+        : (providedChildren as Shape[])[i];
       const rawFill =
         typeof shape.fill === "function" ? shape.fill() : (shape.fill as unknown as string);
       const fillRgba = Color.toRGBA(rawFill as string);
@@ -353,9 +364,31 @@ export class Cloner extends Group {
     }
   }
 
-  /** Appends an `Effect` / effector (or options object) to this cloner's ordered effect stack. */
+  /** Appends an `Effect` / effector (or options object) to this repeater's ordered effect stack. */
   addEffect(effect: Effect | EffectOptions): this {
     this.effects.push(effect instanceof Effect ? effect : new Effect(effect));
+    return this;
+  }
+
+  /** Finds a named `Effect` in this repeater's effect stack. */
+  getEffect(name: string): Effect | undefined {
+    return this.effects.find((fx) => fx.name === name);
+  }
+
+  /** Removes an `Effect` by instance or `name` from this repeater's effect stack. */
+  removeEffect(effectOrName: Effect | string): this {
+    const idx =
+      typeof effectOrName === "string"
+        ? this.effects.findIndex((fx) => fx.name === effectOrName)
+        : this.effects.indexOf(effectOrName);
+    if (idx !== -1) this.effects.splice(idx, 1);
+    return this;
+  }
+
+  /** Enables, disables, or toggles a named `Effect` in this repeater's effect stack. */
+  toggleEffect(name: string, enabled?: boolean): this {
+    const fx = this.getEffect(name);
+    if (fx) fx.enabled = enabled !== undefined ? enabled : !fx.enabled;
     return this;
   }
 
@@ -370,13 +403,76 @@ export class Cloner extends Group {
     return this;
   }
 
-  /** Removes all effects from this cloner. */
+  /** Removes all effects from this repeater. */
   clearEffects(): this {
     this.effects.length = 0;
     return this;
   }
 
-  /** Creates, binds, and returns an `InstancedMesh` sized to this cloner's item count. */
+  /**
+   * Animates all items popping in from the center outward in staggered concentric rings.
+   * Zero manual `createSignal()` boilerplate required.
+   */
+  *fillIn(
+    duration = 1.6,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const fx = new Effect({
+      name: "__fillIn",
+      strength: 0,
+      skipZero: false,
+      apply: (item, progress) => {
+        const local = Math.max(0, Math.min(1, (progress * 1.45 - item.distFromCenter * 0.72) / 0.35));
+        const e = 1 - Math.pow(1 - local, 3);
+        const popFlash = Math.sin(local * Math.PI);
+        item.position.z += (1 - e) * -170 + popFlash * 75;
+        item.scale.x *= e * (1 + popFlash * 0.18);
+        item.scale.y *= e * (1 + popFlash * 0.18);
+        item.rotation.z += (1 - e) * -35;
+        item.opacity *= e;
+      },
+    });
+    this.removeEffect("__fillIn");
+    this.addEffect(fx);
+    yield* fx.strength(1, duration, ease);
+    this.removeEffect(fx);
+  }
+
+  /**
+   * Animates all items flashing warm gold and retracting cleanly to nothing.
+   * Zero manual `createSignal()` boilerplate required.
+   */
+  *drainOut(
+    duration = 1.6,
+    ease: EasingFn = Easing.easeInOutCubic,
+  ): ThreadGenerator {
+    const fx = new Effect({
+      name: "__drainOut",
+      strength: 0,
+      skipZero: false,
+      apply: (item, progress) => {
+        const local = Math.max(0, Math.min(1, (progress * 1.5 - (1 - item.distFromCenter) * 0.75) / 0.35));
+        const remain = 1 - local * local;
+        const flash = Math.sin(local * Math.PI);
+        item.position.z += local * -140 + flash * 85;
+        item.scale.x *= remain;
+        item.scale.y *= remain;
+        item.rotation.z += local * 45;
+        item.opacity *= remain;
+        if (flash > 0.05) {
+          const t = Math.min(1, flash * 0.7);
+          item.color[0] += (0.98 - item.color[0]) * t;
+          item.color[1] += (0.75 - item.color[1]) * t;
+          item.color[2] += (0.14 - item.color[2]) * t;
+        }
+      },
+    });
+    this.removeEffect("__drainOut");
+    this.addEffect(fx);
+    yield* fx.strength(1, duration, ease);
+  }
+
+  /** Creates, binds, and returns an `InstancedMesh` sized to this repeater's item count. */
   toInstancedMesh(options: Omit<InstancedMeshOptions, "count"> = {}): InstancedMesh {
     const mesh = new InstancedMesh({
       ...options,
@@ -388,20 +484,20 @@ export class Cloner extends Group {
   }
 
   /**
-   * Binds an `InstancedMesh` so this cloner automatically updates it every frame
+   * Binds an `InstancedMesh` so this repeater automatically updates it every frame
    * without manual `evaluateToInstancedMesh()` calls inside your animation loop.
    */
   bindInstancedMesh(mesh: InstancedMesh | null): this {
     this.boundMesh = mesh;
     if (mesh) {
-      // Hide duplicate cloned child shapes so only the single instanced draw call renders
+      // Hide duplicate child shapes so only the single instanced draw call renders
       for (const s of this.shapes) s.visible = false;
     }
     return this;
   }
 
   /**
-   * Deterministically resets every clone to its immutable base state, runs all
+   * Deterministically resets every item to its immutable base state, runs all
    * effects in order, and writes evaluated properties to either the bound `InstancedMesh`
    * or the renderable child shapes.
    */
@@ -426,7 +522,7 @@ export class Cloner extends Group {
     return this;
   }
 
-  /** Evaluates this cloner directly into a single GPU-instanced `InstancedMesh` (1 draw call for thousands of clones). */
+  /** Evaluates this repeater directly into a single GPU-instanced `InstancedMesh` (1 draw call for thousands of items). */
   evaluateToInstancedMesh(
     mesh: InstancedMesh,
     context?: Partial<EvaluationContext>,
@@ -499,46 +595,55 @@ export function syncItemsToInstancedMesh(
   mesh.commit();
 }
 
-export interface GridClonerOptions extends Omit<ClonerOptions, "layout" | "count"> {
+export interface GridRepeaterOptions extends Omit<RepeaterOptions, "pattern" | "count"> {
   rows: number;
   columns: number;
 }
 
-/** Convenience `Cloner` pre-configured for `"grid"` layout. */
-export class Grid extends Cloner {
-  /**
-   * Creates a new `Grid`.
-   *
-   * **Options**
-   * - `rows`: Row count for `"grid"` layout. Default: `5`
-   * - `columns`: Column count for `"grid"` layout. Default: `8`
-   * - `name?`: Optional container name.
-   * - `radius?`: Radius for `"circle"` / `"spiral"` layouts. Default: `220`
-   * - `gap?`: Spacing between grid cells or line items. Default: `16`
-   * - `createItem`: Source shape factory called once per clone (or a single template shape cloned via `item`).
-   * - `gapX?`: Optional X gap override for grids.
-   * - `gapY?`: Optional Y gap override for grids.
-   * - `gapZ?`: Optional Z gap override for 3D lattice grids.
-   * - `layers?`: Depth layer count for 3D volumetric grids (`rows × columns × layers`). Default: `1`
-   * - `stagger?`: Row/column/hex stagger arrangement mode. Default: `"none"`
-   * - `staggerAmount?`: Fractional stagger shift (`0.5` = classic brick/hex offset). Default: `0.5`
-   * - `filter?`: Optional cell predicate to carve shapes out of the grid.
-   * - `maskField?`: Optional field used to carve out cells where `sample(pos) < maskThreshold`.
-   * - `maskThreshold?`: Threshold used with `maskField`. Default: `0.5`
-   * - `endRadius?`: Outer radius for `"spiral"` layout. Default: `340`
-   * - `turns?`: Number of spiral turns. Default: `2.5`
-   * - `spread?`: Random bounds `[width, height]` for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `[800, 500]`
-   * - `minDistance?`: Minimum spacing for `"poisson"` layout. Default: `42`
-   * - `fibonacci3D?`: Generate 3D Fibonacci sphere points for `"fibonacci"` layout. Default: `false`
-   * - `relaxIterations?`: Lloyd relaxation iterations for `"voronoi"` layout. Default: `2`
-   * - `seed?`: Deterministic PRNG seed for `"random"`, `"scatter"`, `"poisson"`, `"voronoi"` layouts. Default: `1337`
-   * - `curvePoints?`: Curve points for `"curve"` layout.
-   * - `positionAt?`: Custom position callback for `"custom"` layout.
-   * - `plane?`: Grid plane (`"xy"` for 2D, `"xz"` for 3D ground/wave grids). Default: `"xy"`
-   * - `baseScale?`: Optional initial uniform/per-axis scale for instanced-only clones.
-   * - `baseColor?`: Optional initial base color for instanced-only clones.
-   */
-  constructor(options: GridClonerOptions) {
-    super({ ...options, layout: "grid", name: options.name ?? "Grid" });
+/** Convenience `Repeater` pre-configured for `"grid"` pattern. */
+export class GridRepeater extends Repeater {
+  /** Creates a new `GridRepeater` arranging items in a 2D or 3D grid lattice. */
+  constructor(options: GridRepeaterOptions) {
+    super({ ...options, pattern: "grid", name: options.name ?? "GridRepeater" });
+  }
+}
+
+export type CircleRepeaterOptions = Omit<RepeaterOptions, "pattern">;
+
+/** Convenience `Repeater` pre-configured for `"circle"` pattern. */
+export class CircleRepeater extends Repeater {
+  /** Creates a new `CircleRepeater` arranging items evenly around a circle. */
+  constructor(options: CircleRepeaterOptions) {
+    super({ ...options, pattern: "circle", name: options.name ?? "CircleRepeater" });
+  }
+}
+
+export type LineRepeaterOptions = Omit<RepeaterOptions, "pattern">;
+
+/** Convenience `Repeater` pre-configured for `"line"` pattern. */
+export class LineRepeater extends Repeater {
+  /** Creates a new `LineRepeater` arranging items evenly along a horizontal line. */
+  constructor(options: LineRepeaterOptions) {
+    super({ ...options, pattern: "line", name: options.name ?? "LineRepeater" });
+  }
+}
+
+export type SpiralRepeaterOptions = Omit<RepeaterOptions, "pattern">;
+
+/** Convenience `Repeater` pre-configured for `"spiral"` pattern. */
+export class SpiralRepeater extends Repeater {
+  /** Creates a new `SpiralRepeater` arranging items along an expanding spiral. */
+  constructor(options: SpiralRepeaterOptions) {
+    super({ ...options, pattern: "spiral", name: options.name ?? "SpiralRepeater" });
+  }
+}
+
+export type ScatterRepeaterOptions = Omit<RepeaterOptions, "pattern">;
+
+/** Convenience `Repeater` pre-configured for `"scatter"` pattern. */
+export class ScatterRepeater extends Repeater {
+  /** Creates a new `ScatterRepeater` scattering items deterministically across `spread`. */
+  constructor(options: ScatterRepeaterOptions) {
+    super({ ...options, pattern: "scatter", name: options.name ?? "ScatterRepeater" });
   }
 }

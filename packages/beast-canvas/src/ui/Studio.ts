@@ -3471,12 +3471,12 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
       const renderCards = makeStatCards(["Draw Calls", "Frame Time", "Shapes", "Errors"], grid);
 
-      // 2. Scene Breakdown (Objects, Nulls, Lights, Cloners, Effectors, Constraints, Groups, Hidden)
+      // 2. Scene Breakdown (Objects, Nulls, Lights, Repeaters, Effectors, Constraints, Groups, Hidden)
       const breakdownTitle = makeGroupTitle("Scene Breakdown");
       const breakdownGrid = document.createElement("div");
       breakdownGrid.className = "mc-stat-grid";
       const bdCards = makeStatCards(
-        ["Objects", "Nulls", "Lights", "Cloners", "Effectors", "Constraints", "Groups", "Hidden"],
+        ["Objects", "Nulls", "Lights", "Repeaters", "Effectors", "Constraints", "Groups", "Hidden"],
         breakdownGrid,
       );
 
@@ -3551,7 +3551,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         let objects = 0;
         let nulls = 0;
         let lights = 0;
-        let cloners = 0;
+        let repeaters = 0;
         let effectors = 0;
         let constraints = 0;
         let groups = 0;
@@ -3563,7 +3563,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
           constraints += node.constraints?.length ?? 0;
           const maybeEff = (node as unknown as { effects?: unknown[] }).effects;
           if (Array.isArray(maybeEff)) {
-            cloners++;
+            repeaters++;
             effectors += maybeEff.length;
           }
           if (node instanceof Null || node.name === "Null") {
@@ -3583,7 +3583,7 @@ export function createStudio(options: StudioOptions): StudioHandle {
         bdCards[0].textContent = String(objects);
         bdCards[1].textContent = String(nulls);
         bdCards[2].textContent = String(lights);
-        bdCards[3].textContent = String(cloners);
+        bdCards[3].textContent = String(repeaters);
         bdCards[4].textContent = String(effectors);
         bdCards[5].textContent = String(constraints);
         bdCards[6].textContent = String(groups);
@@ -4316,14 +4316,8 @@ export function createStudio(options: StudioOptions): StudioHandle {
 
   function loadScene(idx: number, rebuildUI = false): void {
     const prevSelectedName = selectedShape?.name;
-    // Release outgoing WebGPU ParticleSystem GPU buffers before replacing the scene
-    const disposeParticles = (nodes: Shape[]) => {
-      for (const n of nodes) {
-        if (n instanceof ParticleSystem) n.dispose();
-        if (n.children.length > 0) disposeParticles(n.children);
-      }
-    };
-    disposeParticles(scene.shapes);
+    // Release outgoing scene nodes, textures, materials, and WebGPU buffers
+    scene.dispose();
 
     activeSceneIdx = idx;
     const target = scenes[idx];

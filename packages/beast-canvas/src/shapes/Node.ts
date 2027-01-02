@@ -202,6 +202,29 @@ export class Node extends Transform {
     return this;
   }
 
+  /**
+   * Releases resources owned by this node and all descendants, clears constraints
+   * and reactive getters, and detaches from `parent`. Safe to call multiple times.
+   */
+  dispose(): void {
+    const kids = this.children.slice();
+    this.children.length = 0;
+    for (const child of kids) {
+      child.parent = null;
+      child.dispose();
+    }
+    this.constraints.length = 0;
+    this.reactivePosition = null;
+    this.reactiveX = null;
+    this.reactiveY = null;
+    this.reactiveZ = null;
+    this.reactiveRotationZ = null;
+    this.reactiveOpacity = null;
+    if (this.parent) {
+      this.parent.remove(this);
+    }
+  }
+
   /** Evaluates reactive position getters and attached constraints before building this node's world matrix. */
   syncReactiveProps(): void {
     if (this.reactivePosition) {

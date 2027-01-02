@@ -82,8 +82,26 @@ export type {
   TessellationPattern,
   WallpaperGroup,
 } from "./symmetry";
-export { Cloner, Grid, syncItemsToInstancedMesh } from "./Cloner";
-export type { ClonerLayout, ClonerOptions, GridCellMeta, GridClonerOptions, GridStagger } from "./Cloner";
+export {
+  CircleRepeater,
+  GridRepeater,
+  LineRepeater,
+  Repeater,
+  ScatterRepeater,
+  SpiralRepeater,
+  syncItemsToInstancedMesh,
+} from "./Repeater";
+export type {
+  CircleRepeaterOptions,
+  GridCellMeta,
+  GridRepeaterOptions,
+  GridStagger,
+  LineRepeaterOptions,
+  RepeaterOptions,
+  RepeaterPattern,
+  ScatterRepeaterOptions,
+  SpiralRepeaterOptions,
+} from "./Repeater";
 export {
   ArrayModifier,
   LinearArray,

@@ -295,7 +295,7 @@ export class Renderer {
     const collect = (shape: Shape, parentMatrix: Matrix4 | null, parentOpacity: number): void => {
       // Sync reactive axis getters before visibility culling so hidden nodes stay live
       shape.syncReactiveProps();
-      // Auto-evaluate procedural Cloners/Grids so moving a Null updates them with zero loop code
+      // Auto-evaluate procedural Repeaters so moving a Null updates them with zero loop code
       const proc = shape as unknown as {
         autoEvaluate?: boolean;
         evaluate?: (ctx: { time: number; frame: number; fps: number; deltaTime: number; width: number; height: number }) => void;

@@ -1,4 +1,5 @@
 import { clamp01, Easing } from "../animation/easing";
+import { createNumberSignal, NumberSignal } from "../animation/signal";
 import type { Node } from "../shapes/Node";
 import { EvaluationContext, fbm2D, Vec3 } from "./state";
 
@@ -113,6 +114,8 @@ export interface CircleFieldOptions extends SpatialFieldOptions {
   radius?: number;
   /** Optional inner radius where influence stays at `1.0`. @default 0 */
   innerRadius?: number;
+  /** When `> 0`, turns the field into a hollow shockwave ring centered at `radius` with total thickness `ringWidth`. @default 0 */
+  ringWidth?: number;
   /** When `true`, measures distance in 3D `(x, y, z)`; otherwise planar `(x, y)`. @default false */
   is3D?: boolean;
 }
@@ -120,11 +123,12 @@ export interface CircleFieldOptions extends SpatialFieldOptions {
 export class CircleField implements Field {
   target: Node | null;
   position: Partial<Vec3>;
-  radius: number;
-  innerRadius: number;
+  readonly radius: NumberSignal<this>;
+  readonly innerRadius: NumberSignal<this>;
+  readonly ringWidth: NumberSignal<this>;
   is3D: boolean;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -144,11 +148,12 @@ export class CircleField implements Field {
   constructor(options: CircleFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
-    this.radius = options.radius ?? 200;
-    this.innerRadius = options.innerRadius ?? 0;
+    this.radius = createNumberSignal<this>(options.radius ?? 200, this);
+    this.innerRadius = createNumberSignal<this>(options.innerRadius ?? 0, this);
+    this.ringWidth = createNumberSignal<this>(options.ringWidth ?? 0, this);
     this.is3D = options.is3D ?? false;
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
   }
 
@@ -163,9 +168,16 @@ export class CircleField implements Field {
     const d = this.is3D
       ? Math.hypot(this.local.x, this.local.y, this.local.z)
       : Math.hypot(this.local.x, this.local.y);
-    const span = Math.max(1e-6, this.radius - this.innerRadius);
-    const raw = d <= this.innerRadius ? 1 : 1 - (d - this.innerRadius) / span;
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    const ringW = this.ringWidth();
+    let raw: number;
+    if (ringW > 0) {
+      raw = 1 - Math.abs(d - this.radius()) / Math.max(1e-6, ringW * 0.5);
+    } else {
+      const inner = this.innerRadius();
+      const span = Math.max(1e-6, this.radius() - inner);
+      raw = d <= inner ? 1 : 1 - (d - inner) / span;
+    }
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -184,12 +196,12 @@ export interface BoxFieldOptions extends SpatialFieldOptions {
 export class BoxField implements Field {
   target: Node | null;
   position: Partial<Vec3>;
-  width: number;
-  height: number;
-  depth: number;
-  feather: number;
+  readonly width: NumberSignal<this>;
+  readonly height: NumberSignal<this>;
+  readonly depth: NumberSignal<this>;
+  readonly feather: NumberSignal<this>;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -210,32 +222,34 @@ export class BoxField implements Field {
   constructor(options: BoxFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
-    this.width = options.width ?? 240;
-    this.height = options.height ?? 240;
-    this.depth = options.depth ?? 0;
-    this.feather = options.feather ?? 40;
+    this.width = createNumberSignal<this>(options.width ?? 240, this);
+    this.height = createNumberSignal<this>(options.height ?? 240, this);
+    this.depth = createNumberSignal<this>(options.depth ?? 0, this);
+    this.feather = createNumberSignal<this>(options.feather ?? 40, this);
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
   }
 
   sample(position: Vec3, _context: EvaluationContext): number {
     void _context;
     toLocalPoint(position, this.target, this.position, this.local);
-    const hx = this.width * 0.5;
-    const hy = this.height * 0.5;
-    const hz = this.depth * 0.5;
+    const hx = this.width() * 0.5;
+    const hy = this.height() * 0.5;
+    const depth = this.depth();
+    const hz = depth * 0.5;
     const dx = Math.abs(this.local.x) - hx;
     const dy = Math.abs(this.local.y) - hy;
-    const dz = this.depth > 0 ? Math.abs(this.local.z) - hz : -Infinity;
+    const dz = depth > 0 ? Math.abs(this.local.z) - hz : -Infinity;
     const outside = Math.max(dx, dy, dz);
+    const feather = this.feather();
     const raw =
       outside <= 0
         ? 1
-        : this.feather > 0
-          ? 1 - outside / this.feather
+        : feather > 0
+          ? 1 - outside / feather
           : 0;
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -254,9 +268,9 @@ export class LineField implements Field {
   position: Partial<Vec3>;
   from: Vec3;
   to: Vec3;
-  radius: number;
+  readonly radius: NumberSignal<this>;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -278,9 +292,9 @@ export class LineField implements Field {
     this.position = options.position ?? {};
     this.from = { x: options.from?.x ?? -200, y: options.from?.y ?? 0, z: options.from?.z ?? 0 };
     this.to = { x: options.to?.x ?? 200, y: options.to?.y ?? 0, z: options.to?.z ?? 0 };
-    this.radius = options.radius ?? 120;
+    this.radius = createNumberSignal<this>(options.radius ?? 120, this);
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
   }
 
@@ -299,8 +313,8 @@ export class LineField implements Field {
     const dy = apy - aby * t;
     const dz = apz - abz * t;
     const d = Math.hypot(dx, dy, dz);
-    const raw = 1 - d / Math.max(1e-6, this.radius);
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    const raw = 1 - d / Math.max(1e-6, this.radius());
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -315,10 +329,10 @@ export interface GradientFieldOptions extends SpatialFieldOptions {
 export class GradientField implements Field {
   target: Node | null;
   position: Partial<Vec3>;
-  angle: number;
-  length: number;
+  readonly angle: NumberSignal<this>;
+  readonly length: NumberSignal<this>;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -337,20 +351,20 @@ export class GradientField implements Field {
   constructor(options: GradientFieldOptions = {}) {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
-    this.angle = options.angle ?? 0;
-    this.length = options.length ?? 600;
+    this.angle = createNumberSignal<this>(options.angle ?? 0, this);
+    this.length = createNumberSignal<this>(options.length ?? 600, this);
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "linear");
   }
 
   sample(position: Vec3, _context: EvaluationContext): number {
     void _context;
     toLocalPoint(position, this.target, this.position, this.local);
-    const rad = (this.angle * Math.PI) / 180;
+    const rad = (this.angle() * Math.PI) / 180;
     const proj = this.local.x * Math.cos(rad) + this.local.y * Math.sin(rad);
-    const raw = proj / Math.max(1e-6, this.length) + 0.5;
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    const raw = proj / Math.max(1e-6, this.length()) + 0.5;
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -391,19 +405,19 @@ export interface NoiseFieldOptions {
 }
 
 export class NoiseField implements Field {
-  scale: number;
-  speed: number;
+  readonly scale: NumberSignal<this>;
+  readonly speed: NumberSignal<this>;
   animate: boolean;
-  loopPeriod: number;
+  readonly loopPeriod: NumberSignal<this>;
   offset: Partial<Vec3>;
-  octaves: number;
-  lacunarity: number;
-  persistence: number;
-  seed: number;
+  readonly octaves: NumberSignal<this>;
+  readonly lacunarity: NumberSignal<this>;
+  readonly persistence: NumberSignal<this>;
+  readonly seed: NumberSignal<this>;
   ridge: boolean;
-  bias: number;
-  contrast: number;
-  strength: number;
+  readonly bias: NumberSignal<this>;
+  readonly contrast: NumberSignal<this>;
+  readonly strength: NumberSignal<this>;
   invert: boolean;
   plane: "xy" | "xz";
   private falloffFn: FalloffFn;
@@ -430,19 +444,19 @@ export class NoiseField implements Field {
    * - `falloff?`: Falloff curve preset or custom function. Default: `"linear"`
    */
   constructor(options: NoiseFieldOptions = {}) {
-    this.scale = options.scale ?? 0.004;
-    this.speed = options.speed ?? 0.35;
+    this.scale = createNumberSignal<this>(options.scale ?? 0.004, this);
+    this.speed = createNumberSignal<this>(options.speed ?? 0.35, this);
     this.animate = options.animate ?? true;
-    this.loopPeriod = options.loopPeriod ?? 0;
+    this.loopPeriod = createNumberSignal<this>(options.loopPeriod ?? 0, this);
     this.offset = options.offset ?? {};
-    this.octaves = options.octaves ?? 3;
-    this.lacunarity = options.lacunarity ?? 2.02;
-    this.persistence = options.persistence ?? 0.5;
-    this.seed = options.seed ?? 1337;
+    this.octaves = createNumberSignal<this>(options.octaves ?? 3, this);
+    this.lacunarity = createNumberSignal<this>(options.lacunarity ?? 2.02, this);
+    this.persistence = createNumberSignal<this>(options.persistence ?? 0.5, this);
+    this.seed = createNumberSignal<this>(options.seed ?? 1337, this);
     this.ridge = options.ridge ?? false;
-    this.bias = options.bias ?? 0;
-    this.contrast = options.contrast ?? 1;
-    this.strength = options.strength ?? 1;
+    this.bias = createNumberSignal<this>(options.bias ?? 0, this);
+    this.contrast = createNumberSignal<this>(options.contrast ?? 1, this);
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.invert = options.invert ?? false;
     this.plane = options.plane ?? "xy";
     this.falloffFn = resolveFalloff(options.falloff ?? "linear");
@@ -451,33 +465,37 @@ export class NoiseField implements Field {
   sample(position: Vec3, context: EvaluationContext): number {
     let tx = this.offset.x ?? 0;
     let ty = this.offset.y ?? 0;
+    const speed = this.speed();
+    const loopPeriod = this.loopPeriod();
     if (this.animate) {
-      if (this.loopPeriod > 0) {
-        const angle = (context.time / this.loopPeriod) * Math.PI * 2;
-        const r = this.speed * 2;
+      if (loopPeriod > 0) {
+        const angle = (context.time / loopPeriod) * Math.PI * 2;
+        const r = speed * 2;
         tx += Math.cos(angle) * r;
         ty += Math.sin(angle) * r;
       } else {
-        const t = context.time * this.speed;
+        const t = context.time * speed;
         tx += t;
         ty -= t * 0.65;
       }
     }
+    const scale = this.scale();
     const sy = this.plane === "xz" ? position.z : position.y;
     let n = fbm2D(
-      position.x * this.scale + tx,
-      sy * this.scale + ty,
-      this.seed,
-      this.octaves,
-      this.lacunarity,
-      this.persistence,
+      position.x * scale + tx,
+      sy * scale + ty,
+      this.seed(),
+      this.octaves(),
+      this.lacunarity(),
+      this.persistence(),
     );
     if (this.ridge) {
       n = 1 - Math.abs(n * 2 - 1);
     }
-    n = clamp01(n + this.bias);
-    const shaped = this.contrast !== 1 ? Math.pow(n, Math.max(0.05, this.contrast)) : n;
-    return finalizeInfluence(shaped, this.falloffFn, this.invert, this.strength);
+    n = clamp01(n + this.bias());
+    const contrast = this.contrast();
+    const shaped = contrast !== 1 ? Math.pow(n, Math.max(0.05, contrast)) : n;
+    return finalizeInfluence(shaped, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -501,13 +519,13 @@ export class WaveField implements Field {
   target: Node | null;
   position: Partial<Vec3>;
   mode: "radial" | "linear";
-  wavelength: number;
-  speed: number;
-  angle: number;
-  dampingRadius: number;
+  readonly wavelength: NumberSignal<this>;
+  readonly speed: NumberSignal<this>;
+  readonly angle: NumberSignal<this>;
+  readonly dampingRadius: NumberSignal<this>;
   plane: "xy" | "xz";
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -531,13 +549,13 @@ export class WaveField implements Field {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
     this.mode = options.mode ?? "radial";
-    this.wavelength = options.wavelength ?? 180;
-    this.speed = options.speed ?? 1.2;
-    this.angle = options.angle ?? 0;
-    this.dampingRadius = options.dampingRadius ?? 0;
+    this.wavelength = createNumberSignal<this>(options.wavelength ?? 180, this);
+    this.speed = createNumberSignal<this>(options.speed ?? 1.2, this);
+    this.angle = createNumberSignal<this>(options.angle ?? 0, this);
+    this.dampingRadius = createNumberSignal<this>(options.dampingRadius ?? 0, this);
     this.plane = options.plane ?? "xy";
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "linear");
   }
 
@@ -546,18 +564,19 @@ export class WaveField implements Field {
     const py = this.plane === "xz" ? this.local.z : this.local.y;
     let dist: number;
     if (this.mode === "linear") {
-      const rad = (this.angle * Math.PI) / 180;
+      const rad = (this.angle() * Math.PI) / 180;
       dist = this.local.x * Math.cos(rad) + py * Math.sin(rad);
     } else {
       dist = Math.hypot(this.local.x, py);
     }
-    const phase = (dist / Math.max(1e-4, this.wavelength) - context.time * this.speed) * Math.PI * 2;
+    const phase = (dist / Math.max(1e-4, this.wavelength()) - context.time * this.speed()) * Math.PI * 2;
     let raw = Math.sin(phase) * 0.5 + 0.5;
-    if (this.dampingRadius > 0) {
-      const damp = clamp01(1 - Math.abs(dist) / this.dampingRadius);
+    const dampR = this.dampingRadius();
+    if (dampR > 0) {
+      const damp = clamp01(1 - Math.abs(dist) / dampR);
       raw *= damp;
     }
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -573,9 +592,9 @@ export class CurveField implements Field {
   target: Node | null;
   position: Partial<Vec3>;
   points: Vec3[];
-  radius: number;
+  readonly radius: NumberSignal<this>;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
   private local: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -595,9 +614,9 @@ export class CurveField implements Field {
     this.target = options.target ?? null;
     this.position = options.position ?? {};
     this.points = options.points;
-    this.radius = options.radius ?? 100;
+    this.radius = createNumberSignal<this>(options.radius ?? 100, this);
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "smooth");
   }
 
@@ -625,8 +644,8 @@ export class CurveField implements Field {
         if (d < minD) minD = d;
       }
     }
-    const raw = 1 - minD / Math.max(1e-6, this.radius);
-    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength);
+    const raw = 1 - minD / Math.max(1e-6, this.radius());
+    return finalizeInfluence(raw, this.falloffFn, this.invert, this.strength());
   }
 }
 
@@ -648,7 +667,7 @@ export class CustomField implements Field {
   private sampler: (position: Vec3, context: EvaluationContext) => number;
   clamp: boolean;
   invert: boolean;
-  strength: number;
+  readonly strength: NumberSignal<this>;
   private falloffFn: FalloffFn;
 
   /**
@@ -665,7 +684,7 @@ export class CustomField implements Field {
     this.sampler = options.sample;
     this.clamp = options.clamp ?? true;
     this.invert = options.invert ?? false;
-    this.strength = options.strength ?? 1;
+    this.strength = createNumberSignal<this>(options.strength ?? 1, this);
     this.falloffFn = resolveFalloff(options.falloff ?? "linear");
   }
 
@@ -674,7 +693,7 @@ export class CustomField implements Field {
     if (this.clamp) v = clamp01(v);
     v = this.falloffFn(v);
     if (this.invert) v = 1 - v;
-    v *= this.strength;
+    v *= this.strength();
     return this.clamp ? clamp01(v) : v;
   }
 }

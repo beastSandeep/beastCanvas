@@ -1,13 +1,14 @@
-import { all, Circle, createSignal, delay, Easing, Grid, LensFlare, Line, LinearGradient, makeScene, Txt } from "beast-canvas";
+import { all, Circle, createSignal, delay, Easing, GridRepeater, LensFlare, Line, LinearGradient, makeScene, Txt } from "beast-canvas";
 
 export default makeScene("happy-new-year-2027", function* (view) {
+  view.background("#010101");
   view.camera.fov(48);
   view.camera.position.set(0, 0, 1220);
   view.camera.lookAt(0, 0, 0);
 
   // 1) Far background twinkling starfield (Grid)
   const shimmer = createSignal(0);
-  const stars = new Grid({
+  const stars = new GridRepeater({
     rows: 11,
     columns: 18,
     gap: 122,

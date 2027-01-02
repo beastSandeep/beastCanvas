@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import {
   blendNumber,
   BoxField,
+  CircleRepeater,
   CircleField,
-  Cloner,
   createEvaluationContext,
   createItemState,
   createSeededRandom,
@@ -16,13 +16,17 @@ import {
   fbm2D,
   FieldStack,
   GradientField,
-  Grid,
+  GridRepeater,
   LineField,
+  LineRepeater,
   Modifier,
   NoiseField,
   Null,
+  Repeater,
   resetItemState,
   resolveFalloff,
+  ScatterRepeater,
+  SpiralRepeater,
   syncItemsToInstancedMesh,
   WaveField,
 } from "../dist/beast-canvas.js";
@@ -283,7 +287,7 @@ describe("effects, drivers, modifiers, and blending", () => {
   });
 });
 
-describe("Cloner, Grid & instanced sync", () => {
+describe("Repeater, GridRepeater & instanced sync", () => {
   const makeStubShape = () => ({
     position: {
       _x: 0, _y: 0, _z: 0,
@@ -312,15 +316,15 @@ describe("Cloner, Grid & instanced sync", () => {
   });
 
   it("creates deterministic grid, circle, and seeded random layouts", () => {
-    const grid = new Grid({ rows: 2, columns: 3, gap: 100, createItem: makeStubShape });
+    const grid = new GridRepeater({ rows: 2, columns: 3, gap: 100, createItem: makeStubShape });
     assert.equal(grid.items.length, 6);
     assert.equal(grid.items[0].row, 0);
     assert.equal(grid.items[0].col, 0);
     assert.equal(grid.items[5].row, 1);
     assert.equal(grid.items[5].col, 2);
 
-    const rA = new Cloner({ layout: "random", count: 8, seed: 555, createItem: makeStubShape });
-    const rB = new Cloner({ layout: "random", count: 8, seed: 555, createItem: makeStubShape });
+    const rA = new Repeater({ pattern: "random", count: 8, seed: 555, createItem: makeStubShape });
+    const rB = new Repeater({ pattern: "random", count: 8, seed: 555, createItem: makeStubShape });
     for (let i = 0; i < 8; i++) {
       assert.equal(rA.items[i].basePosition.x, rB.items[i].basePosition.x);
       assert.equal(rA.items[i].basePosition.y, rB.items[i].basePosition.y);
@@ -340,5 +344,79 @@ describe("Cloner, Grid & instanced sync", () => {
     assert.equal(transforms.length, 4);
     assert.equal(colors.length, 4);
     assert.equal(commits, 1);
+  });
+
+  it("supports Effect.strength signal, named lookup/toggle/remove, skipZero, ease, and oklch color blending", () => {
+    const grid = new GridRepeater({ rows: 1, columns: 3, gap: 200, createItem: makeStubShape });
+    const ctx = createEvaluationContext({ time: 0 });
+    const field = new CircleField({ radius: 100, falloff: "linear" });
+
+    // 1) strength signal + ease + oklch colorSpace
+    const fx = new Effect({
+      name: "pulse",
+      field,
+      strength: 0,
+      ease: (t) => t * t,
+      position: { z: 100 },
+      color: "#38bdf8",
+      colorSpace: "oklch",
+    });
+    grid.addEffect(fx);
+    assert.equal(grid.getEffect("pulse"), fx);
+    assert.equal(fx.strength(), 0);
+
+    grid.evaluate(ctx);
+    assert.equal(grid.items[1].position.z, 0);
+
+    fx.strength(1);
+    grid.evaluate(ctx);
+    assert.equal(grid.items[1].position.z, 100);
+    assert.equal(grid.items[0].position.z, 0); // outside radius
+
+    // 2) toggleEffect disables & re-enables cleanly
+    grid.toggleEffect("pulse", false);
+    grid.evaluate(ctx);
+    assert.equal(grid.items[1].position.z, 0);
+    grid.toggleEffect("pulse");
+    assert.equal(fx.enabled, true);
+
+    // 3) removeEffect by name
+    grid.removeEffect("pulse");
+    assert.equal(grid.getEffect("pulse"), undefined);
+
+    // 4) skipZero: false still calls apply() for items outside the field (with strength = 0)
+    const seen = [];
+    grid.addEffect({
+      name: "resting",
+      field,
+      skipZero: false,
+      apply: (item, strength) => {
+        seen.push([item.index, strength]);
+        item.position.y = strength === 0 ? -10 : 10;
+      },
+    });
+    grid.evaluate(ctx);
+    assert.equal(seen.length, 3);
+    assert.equal(grid.items[0].position.y, -10);
+    assert.equal(grid.items[1].position.y, 10);
+    assert.equal(grid.items[2].position.y, -10);
+  });
+
+  it("supports children[] input and specialized Repeaters", () => {
+    const items = [makeStubShape(0), makeStubShape(1), makeStubShape(2)];
+    const line = new LineRepeater({ gap: 100, children: items });
+    assert.equal(line.items.length, 3);
+    assert.equal(line.items[0].basePosition.x, -100);
+    assert.equal(line.items[1].basePosition.x, 0);
+    assert.equal(line.items[2].basePosition.x, 100);
+
+    const circle = new CircleRepeater({ radius: 120, count: 4, createItem: makeStubShape });
+    assert.equal(circle.items.length, 4);
+
+    const spiral = new SpiralRepeater({ radius: 60, endRadius: 200, count: 6, createItem: makeStubShape });
+    assert.equal(spiral.items.length, 6);
+
+    const scatter = new ScatterRepeater({ spread: [400, 300], count: 5, seed: 42, createItem: makeStubShape });
+    assert.equal(scatter.items.length, 5);
   });
 });

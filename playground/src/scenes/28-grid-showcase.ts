@@ -1,51 +1,27 @@
-import {
-  all,
-  Circle,
-  CircleField,
-  createSignal,
-  Easing,
-  Grid,
-  makeScene,
-  Rect,
-} from "beast-canvas";
+import { all, Circle, CircleField, CustomField, Easing, Effect, GridRepeater, LineField, makeScene, Rect, Repeater, WaveField } from "beast-canvas";
 
 export default makeScene("grid-showcase", function* (view) {
-  // Subtle perspective camera so Z-lift, tilt, and field falloff feel sculpted and deep
   view.camera.fov(48);
-  view.camera.position.set(0, -230, 1200);
+  view.camera.position.set(0, 0, 1200);
   view.camera.lookAt(0, 0, 0);
 
-  // Palette (0..1 sRGB tuples for zero-allocation per-frame color ramping)
-  const baseRGB: [number, number, number] = [0.08, 0.13, 0.24]; // deep midnight slate
-  const cyanRGB: [number, number, number] = [0.22, 0.74, 0.97]; // electric cyan
-  const magRGB: [number, number, number] = [0.85, 0.27, 0.94];  // ultraviolet magenta
-  const goldRGB: [number, number, number] = [0.98, 0.75, 0.14]; // warm amber highlight
-
-  // Invisible polar-driven field probe — showcases node.polar.* driving a real CircleField
+  // Invisible polar-driven probe driving the CircleField orbit
   const probe = new Circle({
     radius: 16,
     fill: "#38bdf8",
     opacity: 0,
     polar: { r: 0, tX: 0, tY: 0 },
   });
-  const orbitField = new CircleField({
-    target: probe,
-    radius: 340,
-    falloff: "smooth",
+
+  // Invisible target sweeping the diagonal LineField across the lattice
+  const sweepTarget = new Circle({
+    radius: 10,
+    x: -1150,
+    y: -700,
+    opacity: 0,
   });
 
-  // Signals controlling each choreography beat
-  const fillProgress = createSignal(0);      // 0 -> 1 grid fill intro
-  const ringRadius = createSignal(0);        // expanding radial shockwave
-  const ringMix = createSignal(0);
-  const fieldMix = createSignal(0);          // CircleField influence
-  const sweepPos = createSignal(-1250);      // diagonal light curtain
-  const sweepMix = createSignal(0);
-  const spiralPhase = createSignal(0);       // 3-arm vortex phase
-  const spiralMix = createSignal(0);
-  const outroProgress = createSignal(0);     // 0 -> 1 radial drain outro
-
-  const grid = new Grid({
+  const grid = new GridRepeater({
     rows: 11,
     columns: 19,
     gap: 88,
@@ -61,153 +37,161 @@ export default makeScene("grid-showcase", function* (view) {
       }),
   });
 
-  const maxDist = 860;
+  // Fields (all numeric properties are now callable NumberSignals!)
+  const ringField = new CircleField({ radius: 0, ringWidth: 280, falloff: "smooth" });
+  const orbitField = new CircleField({ target: probe, radius: 340, falloff: "smooth" });
+  const sweepField = new LineField({
+    target: sweepTarget,
+    from: { x: -750, y: 750, z: 0 },
+    to: { x: 750, y: -750, z: 0 },
+    radius: 260,
+    falloff: "smooth",
+  });
+  const waveField = new WaveField({ wavelength: 360, speed: 1, falloff: "linear" });
 
-  grid.addEffect({
-    // Sample orbitField manually inside apply() so ALL tiles always run
-    // intro fill, shockwave, diagonal sweep, spiral vortex, and outro drain.
-    apply: (item, _w, ctx) => {
-      const x = item.position.x;
-      const y = item.position.y;
-      const dist = Math.hypot(x, y);
-      const normDist = Math.min(1, dist / maxDist);
-      const angle = Math.atan2(y, x);
-      const fieldW = fieldMix() > 0.001 ? orbitField.sample(item.position, ctx) : 0;
+  // Declarative Effects — ZERO manual createSignal() calls!
+  const shockwave = new Effect({
+    name: "shockwave",
+    field: ringField,
+    strength: 0,
+    blend: "add",
+    position: { z: 150 },
+    scale: 1.2,
+    rotation: 50,
+    color: "#38bdf8",
+    colorSpace: "oklch",
+  });
 
-      // 0) Intro fill: tiles pop up in staggered concentric rings from center
-      const fillLocal = Math.max(0, Math.min(1, (fillProgress() * 1.45 - normDist * 0.72) / 0.35));
-      const fillEase = 1 - Math.pow(1 - fillLocal, 3);
-      const fillPopFlash = Math.sin(fillLocal * Math.PI);
+  const orbit = new Effect({
+    name: "orbit",
+    field: orbitField,
+    strength: 0,
+    blend: "add",
+    position: { z: 170 },
+    scale: 1.4,
+    rotation: 65,
+    color: "#d946ef",
+    colorSpace: "oklch",
+  });
 
-      // 1) Expanding radial shockwave
-      const ringWave = Math.exp(-Math.pow((dist - ringRadius()) / 150, 2)) * ringMix();
+  const sweep = new Effect({
+    name: "sweep",
+    field: sweepField,
+    strength: 0,
+    blend: "add",
+    position: { z: 150 },
+    scale: 1.32,
+    rotation: 75,
+    color: "#38bdf8",
+    colorSpace: "oklch",
+  });
 
-      // 2) Live CircleField wave driven by polar-orbiting probe
-      const fieldWave = fieldW * fieldMix();
+  const spiral = new Effect({
+    name: "spiral",
+    field: waveField,
+    strength: 0,
+    blend: "add",
+    position: { z: 80 },
+    scale: 1,
+    rotation: 180,
+    color: "#fbbf24",
+    colorSpace: "oklch",
+  });
 
-      // 3) Diagonal sweeping scan curtain
-      const diag = x * 0.78 + y * 0.62;
-      const sweepWave = Math.exp(-Math.pow((diag - sweepPos()) / 200, 2)) * sweepMix();
+  grid.addEffect(shockwave).addEffect(orbit).addEffect(sweep).addEffect(spiral);
 
-      // 4) 3-arm spiral vortex
-      const spiralRaw = Math.sin(dist * 0.011 - angle * 3 + spiralPhase()) * 0.5 + 0.5;
-      const spiralWave = Math.pow(spiralRaw, 2.2) * spiralMix();
+  view.add(grid, probe, sweepTarget);
 
-      // 5) Outro drain: tiles ignite gold then retract cleanly back to nothing
-      const drainLocal = Math.max(0, Math.min(1, (outroProgress() * 1.5 - (1 - normDist) * 0.75) / 0.35));
-      const drainRemain = 1 - drainLocal * drainLocal;
-      const drainFlash = Math.sin(drainLocal * Math.PI) * (outroProgress() > 0.001 ? 1 : 0);
+  // Beat 1: Built-in radial fill intro
+  yield* grid.fillIn(2.6);
 
-      // Combined energy & visibility envelope
-      const envelope = fillEase * drainRemain;
-      const energy = Math.min(
-        1.25,
-        fillPopFlash * 0.65 + ringWave + fieldWave * 1.05 + sweepWave + spiralWave + drainFlash * 0.9,
-      );
-      const e = Math.min(1, energy);
-      const hot = Math.max(0, Math.min(1, (e - 0.55) / 0.45));
+  // Beat 2: True hollow expanding shockwave ring
+  yield* all(shockwave.strength(1, 0.35, Easing.easeOutCubic), ringField.radius(1100, 2.5, Easing.easeInOutCubic));
 
-      // 3D motion (Z-lift, breathing scale, layered twist rotation)
-      item.position.z =
-        (1 - fillEase) * -170 +
-        drainLocal * -140 +
-        energy * 160;
-      const s = (0.62 + e * 0.68) * envelope;
-      item.scale.x = s;
-      item.scale.y = s;
-      item.rotation.z =
-        (1 - fillEase) * -35 +
-        ringWave * 55 +
-        fieldWave * 65 +
-        sweepWave * 75 +
-        spiralWave * 95 +
-        drainLocal * 45;
-      item.opacity = (0.28 + e * 0.72) * envelope;
+  // Beat 3: Polar-orbiting CircleField sweep
+  yield* all(
+    shockwave.strength(0, 0.5, Easing.easeOutCubic),
+    orbit.strength(1, 0.5, Easing.easeOutCubic),
+    probe.polar.r(440, 0.9, Easing.easeOutCubic).to(220, 1.3, Easing.easeInOutSine).to(460, 1.4, Easing.easeInOutSine),
+    probe.polar.tX(420, 3.6, Easing.easeInOutSine),
+  );
 
-      // Color ramp: deep slate -> cyan -> magenta -> warm gold crest
-      let r: number;
-      let g: number;
-      let b: number;
-      if (e < 0.5) {
-        const t = e * 2;
-        r = baseRGB[0] + (cyanRGB[0] - baseRGB[0]) * t;
-        g = baseRGB[1] + (cyanRGB[1] - baseRGB[1]) * t;
-        b = baseRGB[2] + (cyanRGB[2] - baseRGB[2]) * t;
-      } else {
-        const t = (e - 0.5) * 2;
-        r = cyanRGB[0] + (magRGB[0] - cyanRGB[0]) * t;
-        g = cyanRGB[1] + (magRGB[1] - cyanRGB[1]) * t;
-        b = cyanRGB[2] + (magRGB[2] - cyanRGB[2]) * t;
-      }
-      if (hot > 0 || drainFlash > 0.05) {
-        const goldAmt = Math.min(1, hot * 0.68 + drainFlash * 0.55);
-        r += (goldRGB[0] - r) * goldAmt;
-        g += (goldRGB[1] - g) * goldAmt;
-        b += (goldRGB[2] - b) * goldAmt;
-      }
+  // Beat 4: Diagonal LineField scan curtain
+  yield* all(
+    orbit.strength(0, 0.5, Easing.easeOutCubic),
+    sweep.strength(1, 0.35, Easing.easeOutCubic),
+    sweepTarget.position([1150, 700, 0], 2.8, Easing.easeInOutCubic),
+  );
 
-      item.color[0] = r;
-      item.color[1] = g;
-      item.color[2] = b;
-      item.color[3] = item.opacity;
+  // Beat 5: Smooth radial WaveField ripple (constant wavelength avoids phase snapping)
+  yield* all(sweep.strength(0, 0.5, Easing.easeOutCubic), spiral.strength(1, 0.6, Easing.easeInOutCubic).wait(2.4));
+
+  // Beat 6: Built-in golden outro drain
+  yield* all(spiral.strength(0, 0.9, Easing.easeInOutCubic), grid.drainOut(2.6));
+
+  // Beat 7: Custom Repeater -> Custom Field -> Custom Effect finale
+  // 1) Custom Repeater (double-shell heart lattice)
+  const heart = new Repeater({
+    pattern: "custom",
+    count: 72,
+    positionAt: (i) => {
+      const outer = i < 48;
+      const idx = outer ? i : i - 48;
+      const seg = outer ? 48 : 24;
+      const t = (idx / seg) * Math.PI * 2;
+      const scale = outer ? 22 : 14.5;
+      return {
+        x: 16 * Math.pow(Math.sin(t), 3) * scale,
+        y: (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * scale + 25,
+        z: outer ? 0 : 42,
+      };
+    },
+    createItem: (i) =>
+      new Circle({
+        radius: i < 48 ? (i % 2 === 0 ? 11 : 7.5) : 6.5,
+        fill: i < 48 ? (i % 3 === 0 ? "#fde68a" : "#f472b6") : "#fb7185",
+        opacity: 0.92,
+      }),
+  });
+
+  // 2) Custom Field (heartbeat pulse traveling smoothly around the heart)
+  const pulseField = new CustomField({
+    falloff: "smooth",
+    sample: (pos, ctx) => {
+      const angle = Math.atan2(pos.y - 25, pos.x);
+      const traveling = Math.sin(angle * 2 - ctx.time * 4.2) * 0.5 + 0.5;
+      const beat = Math.pow(Math.max(0, Math.sin(ctx.time * 3.1)), 4);
+      const dist = Math.hypot(pos.x, pos.y - 25);
+      const radial = Math.max(0, 1 - dist / 460);
+      return Math.min(1, traveling * 0.55 + beat * 0.75 * radial + 0.15);
     },
   });
 
-  view.add(grid, probe);
+  // 3) Custom Effect (lifts in 3D, swells on beat, shifts rose -> warm gold)
+  const heartPulse = new Effect({
+    name: "heartPulse",
+    field: pulseField,
+    strength: 0,
+    skipZero: false,
+    apply: (item, w) => {
+      item.position.z += w * 130;
+      const s = 0.85 + w * 0.7;
+      item.scale.x = s;
+      item.scale.y = s;
+      item.opacity = 0.4 + w * 0.6;
+      item.color[0] += (0.99 - item.color[0]) * w * 0.65;
+      item.color[1] += (0.86 - item.color[1]) * w * 0.65;
+      item.color[2] += (0.42 - item.color[2]) * w * 0.65;
+    },
+  });
 
-  // Beat 1: Grid Filling Intro — tiles pop up in concentric rings from center
-  yield* all(
-    fillProgress(1, 2.8, Easing.easeInOutCubic),
-    view.camera.fov(52, 2.8, Easing.easeInOutCubic),
-    view.camera.position.y(-200, 2.8, Easing.easeInOutSine),
-    grid.rotation.z(4, 2.8, Easing.easeInOutSine),
-  );
+  heart.addEffect(heartPulse);
+  view.add(heart);
 
-  // Beat 2: Expanding Radial Shockwave
+  yield* heart.fillIn(1.3, Easing.easeOutCubic);
   yield* all(
-    ringMix(1, 0.25, Easing.easeOutCubic),
-    ringRadius(940, 2.6, Easing.easeInOutCubic),
-    view.camera.position.x(140, 2.6, Easing.easeInOutSine),
-    grid.rotation.z(-4, 2.6, Easing.easeInOutSine),
+    heartPulse.strength(1, 0.7, Easing.easeInOutCubic).wait(0.4).to(0, 0.8, Easing.easeInOutCubic),
+    heart.rotation.y(-20, 1.4, Easing.easeInOutSine).to(20, 1.8, Easing.easeInOutSine).to(0, 1.1, Easing.easeInOutSine),
   );
-
-  // Beat 3: Polar-Orbiting CircleField Sweep (2 orbits with radius breathing)
-  yield* all(
-    ringMix(0, 0.5, Easing.easeOutCubic),
-    fieldMix(1, 0.5, Easing.easeOutCubic),
-    probe.polar.r(440, 0.9, Easing.easeOutCubic).to(220, 1.3, Easing.easeInOutSine).to(460, 1.4, Easing.easeInOutSine),
-    probe.polar.tX(420, 3.6, Easing.easeInOutSine),
-    view.camera.position.x(-150, 3.6, Easing.easeInOutSine),
-    view.camera.position.y(-280, 3.6, Easing.easeInOutSine),
-    grid.rotation.z(6, 3.6, Easing.easeInOutSine),
-  );
-
-  // Beat 4: Diagonal Light Curtain Sweep
-  yield* all(
-    fieldMix(0, 0.5, Easing.easeOutCubic),
-    sweepMix(1, 0.35, Easing.easeOutCubic),
-    sweepPos(1250, 2.8, Easing.easeInOutCubic),
-    view.camera.position.x(160, 2.8, Easing.easeInOutSine),
-    view.camera.position.y(-240, 2.8, Easing.easeInOutSine),
-    grid.rotation.z(-6, 2.8, Easing.easeInOutSine),
-  );
-
-  // Beat 5: Hypnotic 3-Arm Spiral Vortex + gentle camera push-in
-  yield* all(
-    sweepMix(0, 0.5, Easing.easeOutCubic),
-    spiralMix(1, 0.6, Easing.easeInOutCubic),
-    spiralPhase(Math.PI * 5, 3.4, Easing.linear),
-    view.camera.fov(44, 1.7, Easing.easeInOutSine).to(50, 1.7, Easing.easeInOutSine),
-    view.camera.position.x(0, 3.4, Easing.easeInOutSine),
-    view.camera.position.y(-220, 3.4, Easing.easeInOutSine),
-    grid.rotation.z(8, 1.7, Easing.easeInOutSine).to(0, 1.7, Easing.easeInOutSine),
-  );
-
-  // Beat 6: Golden Outro Drain — tiles flash gold and collapse cleanly back to start
-  yield* all(
-    spiralMix(0, 0.9, Easing.easeInOutCubic),
-    outroProgress(1, 2.8, Easing.easeInOutCubic),
-    view.camera.fov(48, 2.8, Easing.easeInOutCubic),
-    view.camera.position.y(-230, 2.8, Easing.easeInOutSine),
-  );
+  yield* heart.drainOut(1.2, Easing.easeInOutCubic);
 });

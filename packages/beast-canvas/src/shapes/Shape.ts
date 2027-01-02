@@ -611,6 +611,27 @@ export abstract class Shape extends Node {
     return this.clearBoolean();
   }
 
+  /**
+   * Releases GPU resources owned by this shape (`fillTexture`, `material`, `mask`),
+   * clears reactive color getters, and recursively disposes children.
+   * Safe to call multiple times.
+   */
+  override dispose(): void {
+    if (this.fillTexture && typeof (this.fillTexture as { dispose?: () => void }).dispose === "function") {
+      (this.fillTexture as { dispose: () => void }).dispose();
+    }
+    this.fillTexture = null;
+    this.material?.dispose();
+    this.material = null;
+    if (this.mask && !(this.mask instanceof Shape) && typeof (this.mask as { dispose?: () => void }).dispose === "function") {
+      (this.mask as { dispose: () => void }).dispose();
+    }
+    this.mask = null;
+    this.reactiveFill = null;
+    this.reactiveStroke = null;
+    super.dispose();
+  }
+
   /** Renders this shape using its computed world `model` matrix and `worldOpacity`. */
   abstract draw(
     ctx: GLContext,

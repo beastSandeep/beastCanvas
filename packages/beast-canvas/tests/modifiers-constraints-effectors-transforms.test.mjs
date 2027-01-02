@@ -16,7 +16,7 @@ import {
   DistanceConstraint,
   extrudePolygon,
   fragmentMesh,
-  Grid,
+  GridRepeater,
   LimitConstraint,
   LinearArray,
   LookAtConstraint,
@@ -175,7 +175,7 @@ describe("Immersive Grid metadata & masking", () => {
   });
 
   it("supports 3D layers, hex stagger, cell metadata, and filter carving", () => {
-    const g = new Grid({ rows: 3, columns: 3, layers: 2, gap: 50, stagger: "hex", createItem: makeStub });
+    const g = new GridRepeater({ rows: 3, columns: 3, layers: 2, gap: 50, stagger: "hex", createItem: makeStub });
     assert.equal(g.items.length, 18);
     assert.equal(g.items[0].u, 0);
     assert.equal(g.items[0].v, 0);
@@ -183,7 +183,7 @@ describe("Immersive Grid metadata & masking", () => {
     assert.equal(g.items[0].isEdge, true);
     assert.equal(g.items[17].layer, 1);
 
-    const carved = new Grid({
+    const carved = new GridRepeater({
       rows: 3,
       columns: 3,
       gap: 40,

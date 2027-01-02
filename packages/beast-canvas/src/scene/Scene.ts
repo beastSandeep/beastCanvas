@@ -33,4 +33,13 @@ export class Scene {
     if (idx !== -1) this.shapes.splice(idx, 1);
     return this;
   }
+
+  /** Disposes every shape (and nested resources) in this scene and clears `shapes`. */
+  dispose(): void {
+    const list = this.shapes.slice();
+    this.shapes.length = 0;
+    for (const shape of list) {
+      shape.dispose();
+    }
+  }
 }

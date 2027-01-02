@@ -1,7 +1,7 @@
 import { clamp01, lerp } from "../animation/easing";
 import { Color, SolidColorInput } from "../core/Color";
 import type { Node } from "../shapes/Node";
-import { Cloner } from "./Cloner";
+import { Repeater } from "./Repeater";
 import { Effect, EffectBlend, EffectOptions } from "./effects";
 import { FalloffInput, resolveFalloff } from "./fields";
 import { Field } from "./fields";
@@ -374,10 +374,10 @@ export class RandomEffector extends Effect {
           }
         }
         if (options.scale !== undefined) {
-          const ds = (hash2D(item.index, 4, seed) * 2 - 1) * options.scale * s;
-          item.scale.x += ds;
-          item.scale.y += ds;
-          item.scale.z += ds;
+          const factor = Math.max(0, 1 + (hash2D(item.index, 4, seed) * 2 - 1) * options.scale * s);
+          item.scale.x *= factor;
+          item.scale.y *= factor;
+          item.scale.z *= factor;
         }
         if (options.opacity !== undefined) {
           item.opacity = clamp01(item.opacity + (hash2D(item.index, 5, seed) * 2 - 1) * options.opacity * s);
@@ -543,9 +543,9 @@ export class ShaderEffector extends Effect {
   }
 }
 
-// 14. InheritanceEffector (morphs item transforms toward another Cloner / Grid arrangement!)
+// 14. InheritanceEffector (morphs item transforms toward another Repeater arrangement!)
 export interface InheritanceEffectorOptions extends BaseEffectorOptions {
-  target: Cloner;
+  target: Repeater;
   /** Morph blend factor (`0` = source, `1` = target). @default 1 */
   morph?: number;
 }

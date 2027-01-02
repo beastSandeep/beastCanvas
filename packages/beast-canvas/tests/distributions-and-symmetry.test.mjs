@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  Cloner,
+  Repeater,
   FriezeModifier,
   generateTessellation,
   generateWallpaperTransforms,
@@ -15,7 +15,7 @@ import {
   SymmetryModifier,
 } from "../dist/beast-canvas.js";
 
-describe("Distributions & extended Cloner layouts", () => {
+describe("Distributions & extended Repeater patterns", () => {
   it("generates Fibonacci disk and 3D sphere distributions", () => {
     const disk = sampleFibonacci({ count: 32, radius: 200 });
     assert.equal(disk.length, 32);
@@ -46,8 +46,8 @@ describe("Distributions & extended Cloner layouts", () => {
     assert.equal(cells.length, 12);
     assert.ok(cells.every((c) => c.nearestDistance > 0));
 
-    const cFib = new Cloner({ layout: "fibonacci", count: 16, createItem: () => new Rect({ width: 10, height: 10 }) });
-    const cPoi = new Cloner({ layout: "poisson", count: 16, minDistance: 45, createItem: () => new Rect({ width: 10, height: 10 }) });
+    const cFib = new Repeater({ pattern: "fibonacci", count: 16, createItem: () => new Rect({ width: 10, height: 10 }) });
+    const cPoi = new Repeater({ pattern: "poisson", count: 16, minDistance: 45, createItem: () => new Rect({ width: 10, height: 10 }) });
     assert.equal(cFib.items.length, 16);
     assert.ok(cPoi.items.length > 0);
   });
@@ -55,11 +55,11 @@ describe("Distributions & extended Cloner layouts", () => {
 
 describe("Symmetry, Tiling, Repetition & PostProcess signals", () => {
   it("applies Symmetry, Frieze, and Recursive modifiers cleanly", () => {
-    const cloner = new Cloner({ layout: "line", count: 6, createItem: () => new Rect({ width: 20, height: 20 }) });
-    new SymmetryModifier({ mode: "radial", folds: 6 }).evaluate(cloner.items);
-    new FriezeModifier({ pattern: "spin", spacing: 50 }).evaluate(cloner.items);
-    new RecursiveModifier({ scaleDecay: 0.8, rotationStep: 15 }).evaluate(cloner.items);
-    assert.ok(cloner.items[5].scale.x < cloner.items[0].scale.x);
+    const repeater = new Repeater({ pattern: "line", count: 6, createItem: () => new Rect({ width: 20, height: 20 }) });
+    new SymmetryModifier({ mode: "radial", folds: 6 }).evaluate(repeater.items);
+    new FriezeModifier({ pattern: "spin", spacing: 50 }).evaluate(repeater.items);
+    new RecursiveModifier({ scaleDecay: 0.8, rotationStep: 15 }).evaluate(repeater.items);
+    assert.ok(repeater.items[5].scale.x < repeater.items[0].scale.x);
 
     const hex = generateTessellation({ pattern: "hex", rows: 3, cols: 4, size: 40 });
     assert.equal(hex.length, 12);

@@ -38,7 +38,7 @@ export interface ItemState {
   readonly layer: number;
   readonly count: number;
 
-  // Normalized grid/cloner metadata (0..1 unless noted)
+  // Normalized grid/repeater metadata (0..1 unless noted)
   readonly u: number;
   readonly v: number;
   readonly w: number;
